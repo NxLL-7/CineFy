@@ -27,10 +27,22 @@ const Login = () => {
         body: JSON.stringify({ username, password }),
       });
 
-      const data = await response.json();
+      const contentType = response.headers.get("content-type") || "";
+      const data = contentType.includes("application/json")
+        ? await response.json()
+        : null;
 
       if (!response.ok) {
-        throw new Error(data.error || "Sign in failed");
+        throw new Error(
+          data?.error ||
+            (response.status === 404
+              ? "API endpoint not found (404). Check VITE_API_URL."
+              : `Sign in failed (${response.status})`)
+        );
+      }
+
+      if (!data?.token || !data?.user) {
+        throw new Error("Unexpected response from server. Check VITE_API_URL.");
       }
 
       localStorage.setItem("token", data.token);

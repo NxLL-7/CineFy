@@ -35,10 +35,18 @@ const Register = () => {
         body: JSON.stringify({ fullName, username, password }),
       });
 
-      const data = await response.json();
+      const contentType = response.headers.get("content-type") || "";
+      const data = contentType.includes("application/json")
+        ? await response.json()
+        : null;
 
       if (!response.ok) {
-        throw new Error(data.error || "Registration failed");
+        throw new Error(
+          data?.error ||
+            (response.status === 404
+              ? "API endpoint not found (404). Check VITE_API_URL."
+              : `Registration failed (${response.status})`)
+        );
       }
 
       setMessage({
