@@ -7,12 +7,12 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Film,
   ArrowRight,
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { API_URL } from "../config";
 import SEO from "../components/SEO";
+import OnVybeLogo from "../components/OnVybeLogo";
 
 const Register = () => {
   const [fullName, setFullName] = useState("");
@@ -66,7 +66,7 @@ const Register = () => {
     <div className="min-h-[100dvh] pt-28 pb-16 px-4 flex items-center justify-center">
       <SEO
         title="Create Account"
-        description="Create your free CineFy account to track movies, build a watchlist, and save your favourites."
+        description="Create your free onVYBE account to explore movies and series and build custom playlists."
       />
 
       <motion.div
@@ -76,14 +76,12 @@ const Register = () => {
         className="w-full max-w-md glass-strong glass-sheen rounded-3xl p-7 sm:p-9"
       >
         <div className="flex flex-col items-center text-center mb-8">
-          <span className="size-12 rounded-2xl glass-pill flex items-center justify-center text-secondary mb-4">
-            <Film className="size-5" />
-          </span>
+          <OnVybeLogo size={46} showWordmark={false} className="mb-4" />
           <h1 className="font-display text-3xl font-bold tracking-tight text-white mb-1.5">
             Create Account
           </h1>
           <p className="text-sm text-slate-400">
-            Build your personal film archive in seconds
+            Create custom playlists in seconds
           </p>
         </div>
 

@@ -4,10 +4,15 @@ import { useThemeStore } from "../store/themeStore";
 
 /**
  * Ambient cinema atmosphere: layered radial CSS aurora washes that give
- * frosted-glass panels real depth to refract, plus a lightweight GPU-friendly
- * micro-starfield canvas that pauses when reduced-motion is preferred.
+ * frosted-glass panels real depth to refract, plus a delta-time normalized
+ * micro-starfield canvas that renders smoothly at 60/90/120/144Hz+ native
+ * refresh rates and adapts particle density to device hardware.
  */
-const BlinkingDots = ({ dotSize = 1.6, dotCount = 90 }) => {
+const BlinkingDots = ({
+  dotSize = 1.6,
+  dotCount = 90,
+  hardwareTier = "balanced",
+}) => {
   const canvasRef = useRef(null);
   const reduceMotion = useReducedMotion();
   const theme = useThemeStore((s) => s.theme);
@@ -20,17 +25,21 @@ const BlinkingDots = ({ dotSize = 1.6, dotCount = 90 }) => {
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const effectiveCount =
+    const tierMultiplier =
+      hardwareTier === "eco" ? 0.38 : hardwareTier === "high" ? 1.15 : 0.78;
+    const widthCap =
       window.innerWidth < 640
         ? Math.min(dotCount, 35)
         : window.innerWidth < 1024
         ? Math.min(dotCount, 60)
         : dotCount;
+    const effectiveCount = Math.max(18, Math.round(widthCap * tierMultiplier));
 
     const rgb = theme === "rose" ? "251, 113, 133" : "56, 189, 248";
 
     const resize = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const maxDpr = hardwareTier === "eco" ? 1.25 : 2;
+      const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
       canvas.width = window.innerWidth * dpr;
       canvas.height = window.innerHeight * dpr;
       canvas.style.width = `${window.innerWidth}px`;
@@ -41,26 +50,37 @@ const BlinkingDots = ({ dotSize = 1.6, dotCount = 90 }) => {
     resize();
     window.addEventListener("resize", resize);
 
+    // Real-time units (radians/sec & px/sec) so speed stays identical across 60/90/120/144Hz
     const particles = Array.from({ length: effectiveCount }, () => ({
       x: Math.random() * window.innerWidth,
       y: Math.random() * window.innerHeight,
       radius: dotSize * (0.6 + Math.random() * 0.8),
       phase: Math.random() * Math.PI * 2,
-      speed: 0.008 + Math.random() * 0.014,
-      driftY: -0.06 - Math.random() * 0.1,
+      radPerSec: 0.48 + Math.random() * 0.84,
+      pxPerSecY: -3.6 - Math.random() * 6.0,
       maxAlpha: 0.15 + Math.random() * 0.4,
     }));
 
-    let rafId;
-    const render = () => {
+    let rafId = 0;
+    let lastTime = 0;
+
+    const render = (now) => {
+      if (document.hidden) {
+        lastTime = 0;
+        return;
+      }
+
+      const dt = lastTime > 0 ? Math.min((now - lastTime) / 1000, 0.05) : 1 / 60;
+      lastTime = now;
+
       const w = window.innerWidth;
       const h = window.innerHeight;
       ctx.clearRect(0, 0, w, h);
 
       for (let i = 0; i < particles.length; i++) {
         const p = particles[i];
-        p.phase += p.speed;
-        p.y += p.driftY;
+        p.phase += p.radPerSec * dt;
+        p.y += p.pxPerSecY * dt;
         if (p.y < -10) {
           p.y = h + 10;
           p.x = Math.random() * w;
@@ -77,13 +97,25 @@ const BlinkingDots = ({ dotSize = 1.6, dotCount = 90 }) => {
       rafId = requestAnimationFrame(render);
     };
 
-    render();
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        cancelAnimationFrame(rafId);
+        lastTime = 0;
+      } else {
+        lastTime = 0;
+        rafId = requestAnimationFrame(render);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    rafId = requestAnimationFrame(render);
 
     return () => {
       window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
       cancelAnimationFrame(rafId);
     };
-  }, [dotCount, dotSize, reduceMotion, theme]);
+  }, [dotCount, dotSize, hardwareTier, reduceMotion, theme]);
 
   return (
     <div className="fixed inset-0 pointer-events-none z-0 overflow-hidden" aria-hidden="true">

@@ -3,9 +3,11 @@ import { Link } from "react-router-dom";
 import gsap from "gsap";
 import { useGSAP } from "@gsap/react";
 import {
-  Bookmark,
-  CheckCircle2,
-  Heart,
+  ListMusic,
+  FolderPlus,
+  Plus,
+  Pencil,
+  Check,
   Palette,
   Loader2,
   Compass,
@@ -14,8 +16,10 @@ import {
   X,
   ArrowUpDown,
   Trash2,
+  Share2,
   Film,
   Sparkles,
+  User as UserIcon,
 } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
 import { toast } from "sonner";
@@ -27,35 +31,10 @@ import SEO from "../components/SEO";
 
 gsap.registerPlugin(useGSAP);
 
-const COLLECTIONS = [
-  {
-    id: "toWatch",
-    apiKey: "toWatch",
-    label: "Watchlist",
-    subtitle: "Queued for your next movie night",
-    icon: Bookmark,
-    accentClass: "text-secondary",
-    glowClass: "from-secondary/20",
-  },
-  {
-    id: "watched",
-    apiKey: "watched",
-    label: "Watched",
-    subtitle: "Films you have already seen",
-    icon: CheckCircle2,
-    accentClass: "text-emerald-400",
-    glowClass: "from-emerald-500/20",
-  },
-  {
-    id: "favourite",
-    apiKey: "favourites",
-    label: "Favourites",
-    subtitle: "All-time personal standouts",
-    icon: Heart,
-    accentClass: "text-rose-400",
-    glowClass: "from-rose-500/20",
-  },
-];
+const getMediaUid = (item) => {
+  const type = item?.media_type === "tv" ? "tv" : "movie";
+  return `${type}:${item?.id}`;
+};
 
 const SORT_OPTIONS = [
   { id: "recent", label: "Added Order" },
@@ -63,14 +42,25 @@ const SORT_OPTIONS = [
   { id: "title", label: "Title A-Z" },
 ];
 
-function getInitials(name, username) {
-  const source = (name || username || "CF").trim();
-  const parts = source.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
+const filterAndSortItems = (items, query, sortBy) => {
+  const list = Array.isArray(items) ? items : [];
+  const q = query.trim().toLowerCase();
+  const filtered = q
+    ? list.filter((m) => (m.title || m.name || "").toLowerCase().includes(q))
+    : [...list];
+
+  if (sortBy === "rating") {
+    return [...filtered].sort(
+      (a, b) => (b.vote_average || 0) - (a.vote_average || 0)
+    );
   }
-  return source.slice(0, 2).toUpperCase();
-}
+  if (sortBy === "title") {
+    return [...filtered].sort((a, b) =>
+      (a.title || a.name || "").localeCompare(b.title || b.name || "")
+    );
+  }
+  return filtered;
+};
 
 const Profile = () => {
   const { user, logout } = useAuth();
@@ -78,18 +68,31 @@ const Profile = () => {
   const reduceMotion = useReducedMotion();
   const pageRef = useRef(null);
 
-  const [activeTab, setActiveTab] = useState(
-    () => localStorage.getItem("profileActiveTab") || "toWatch"
+  const [playlists, setPlaylists] = useState([]);
+  const [maxPlaylists, setMaxPlaylists] = useState(6);
+  const [selectedView, setSelectedView] = useState(
+    () => localStorage.getItem("profileSelectedView") || "all"
   );
   const [filterQuery, setFilterQuery] = useState("");
   const [sortBy, setSortBy] = useState("recent");
-  const [profileData, setProfileData] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [removingId, setRemovingId] = useState(null);
+
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newPlaylistName, setNewPlaylistName] = useState("");
+  const [isCreating, setIsCreating] = useState(false);
+
+  const [editingPlaylistId, setEditingPlaylistId] = useState(null);
+  const [editingName, setEditingName] = useState("");
+  const [isRenaming, setIsRenaming] = useState(false);
+
+  const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [deletingPlaylistId, setDeletingPlaylistId] = useState(null);
+  const [removingKey, setRemovingKey] = useState(null);
+  const [copiedPlaylistId, setCopiedPlaylistId] = useState(null);
 
   useEffect(() => {
-    localStorage.setItem("profileActiveTab", activeTab);
-  }, [activeTab]);
+    localStorage.setItem("profileSelectedView", selectedView);
+  }, [selectedView]);
 
   useEffect(() => {
     let active = true;
@@ -109,7 +112,10 @@ const Profile = () => {
 
         if (response.ok) {
           const result = await response.json();
-          setProfileData(result);
+          setPlaylists(Array.isArray(result.playlists) ? result.playlists : []);
+          if (typeof result.maxPlaylists === "number") {
+            setMaxPlaylists(result.maxPlaylists);
+          }
         } else if (response.status === 401) {
           logout();
         }
@@ -130,10 +136,10 @@ const Profile = () => {
     () => {
       if (reduceMotion) return;
       gsap.from(".profile-entrance", {
-        y: 20,
+        y: 16,
         opacity: 0,
-        duration: 0.55,
-        stagger: 0.08,
+        duration: 0.45,
+        stagger: 0.06,
         ease: "power3.out",
         clearProps: "transform,opacity",
       });
@@ -141,58 +147,50 @@ const Profile = () => {
     { scope: pageRef, dependencies: [reduceMotion] }
   );
 
-  const activeCollection =
-    COLLECTIONS.find((c) => c.id === activeTab) || COLLECTIONS[0];
-  const ActiveIcon = activeCollection.icon;
+  const resolvedView = useMemo(() => {
+    if (selectedView === "all") return "all";
+    return playlists.some((p) => p._id === selectedView) ? selectedView : "all";
+  }, [playlists, selectedView]);
 
-  const rawMovies = useMemo(
-    () => profileData?.[activeCollection.apiKey] || [],
-    [profileData, activeCollection.apiKey]
-  );
+  const visiblePlaylists = useMemo(() => {
+    const scopeList =
+      resolvedView === "all"
+        ? playlists
+        : playlists.filter((p) => p._id === resolvedView);
 
-  const displayedMovies = useMemo(() => {
-    const q = filterQuery.trim().toLowerCase();
-    const filtered = q
-      ? rawMovies.filter((m) => (m.title || "").toLowerCase().includes(q))
-      : [...rawMovies];
-
-    if (sortBy === "rating") {
-      return [...filtered].sort(
-        (a, b) => (b.vote_average || 0) - (a.vote_average || 0)
-      );
-    }
-    if (sortBy === "title") {
-      return [...filtered].sort((a, b) =>
-        (a.title || "").localeCompare(b.title || "")
-      );
-    }
-    return filtered;
-  }, [rawMovies, filterQuery, sortBy]);
+    return scopeList.map((pl) => ({
+      ...pl,
+      totalItems: pl.items?.length || 0,
+      visibleItems: filterAndSortItems(pl.items, filterQuery, sortBy),
+    }));
+  }, [playlists, resolvedView, filterQuery, sortBy]);
 
   const totalSaved = useMemo(() => {
-    if (!profileData) return 0;
-    const ids = new Set([
-      ...(profileData.toWatch || []).map((m) => m.id),
-      ...(profileData.watched || []).map((m) => m.id),
-      ...(profileData.favourites || []).map((m) => m.id),
-    ]);
+    const ids = new Set();
+    playlists.forEach((pl) => {
+      (pl.items || []).forEach((item) => {
+        ids.add(getMediaUid(item));
+      });
+    });
     return ids.size;
-  }, [profileData]);
+  }, [playlists]);
 
-  // Pull a featured poster from user's collections for ambient hero refraction
   const featuredBackdropMovie = useMemo(() => {
-    const pool = [
-      ...(profileData?.favourites || []),
-      ...(profileData?.toWatch || []),
-      ...(profileData?.watched || []),
-    ];
-    return pool.find((m) => m?.poster_path) || null;
-  }, [profileData]);
+    for (const pl of playlists) {
+      const match = (pl.items || []).find((m) => m?.poster_path);
+      if (match) return match;
+    }
+    return null;
+  }, [playlists]);
 
-  const handleRemoveFromList = async (e, movie) => {
+  const handleCreatePlaylist = async (e) => {
     e.preventDefault();
-    e.stopPropagation();
-    if (removingId === movie.id) return;
+    const trimmed = newPlaylistName.trim();
+    if (!trimmed || isCreating) return;
+    if (playlists.length >= maxPlaylists) {
+      toast.error(`You can create at most ${maxPlaylists} playlists.`);
+      return;
+    }
 
     const token = localStorage.getItem("token");
     if (!token || token === "null") {
@@ -200,45 +198,178 @@ const Profile = () => {
       return;
     }
 
-    setRemovingId(movie.id);
-    const listKey = activeCollection.apiKey;
-    const previousList = profileData?.[listKey] || [];
-
-    // Optimistic removal
-    setProfileData((prev) =>
-      prev
-        ? { ...prev, [listKey]: previousList.filter((m) => m.id !== movie.id) }
-        : prev
-    );
-
+    setIsCreating(true);
     try {
-      const response = await fetch(`${API_URL}/api/movies/${listKey}`, {
+      const response = await fetch(`${API_URL}/api/playlists`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ id: movie.id }),
+        body: JSON.stringify({ name: trimmed }),
       });
 
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setProfileData((prev) =>
-          prev ? { ...prev, [listKey]: previousList } : prev
-        );
         if (response.status === 401) logout();
-        else toast.error("Could not update your collection.");
+        else toast.error(data?.error || "Could not create playlist.");
         return;
       }
 
-      toast.success(`Removed "${movie.title}" from ${activeCollection.label}`);
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      setNewPlaylistName("");
+      setShowCreateForm(false);
+      toast.success(`Created playlist "${trimmed}"`);
     } catch (error) {
       console.error(error);
-      setProfileData((prev) =>
-        prev ? { ...prev, [listKey]: previousList } : prev
-      );
-      toast.error("Network error while removing movie.");
+      toast.error("Network error while creating playlist.");
     } finally {
-      setRemovingId(null);
+      setIsCreating(false);
+    }
+  };
+
+  const handleRenameSubmit = async (e, playlistId) => {
+    e.preventDefault();
+    const trimmed = editingName.trim();
+    if (!trimmed || isRenaming) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    setIsRenaming(true);
+    try {
+      const response = await fetch(`${API_URL}/api/playlists/${playlistId}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ name: trimmed }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not rename playlist.");
+        return;
+      }
+
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      setEditingPlaylistId(null);
+      setEditingName("");
+      toast.success(`Renamed to "${trimmed}"`);
+    } catch (error) {
+      console.error(error);
+      toast.error("Network error while renaming playlist.");
+    } finally {
+      setIsRenaming(false);
+    }
+  };
+
+  const handleDeletePlaylist = async (playlistId) => {
+    if (deletingPlaylistId) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    setDeletingPlaylistId(playlistId);
+    try {
+      const response = await fetch(`${API_URL}/api/playlists/${playlistId}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` },
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not delete playlist.");
+        return;
+      }
+
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      setConfirmDeleteId(null);
+      if (selectedView === playlistId) {
+        setSelectedView("all");
+      }
+      toast.success(data?.message || "Playlist deleted.");
+    } catch (error) {
+      console.error(error);
+      toast.error("Network error while deleting playlist.");
+    } finally {
+      setDeletingPlaylistId(null);
+    }
+  };
+
+  const handleRemoveFromPlaylist = async (e, playlistId, playlistName, movie) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const itemUid = getMediaUid(movie);
+    const key = `${playlistId}:${itemUid}`;
+    if (removingKey === key) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    setRemovingKey(key);
+    const previousPlaylists = playlists;
+    const mediaType = movie.media_type === "tv" ? "tv" : "movie";
+    const displayTitle = movie.title || movie.name || "Untitled";
+
+    setPlaylists((prev) =>
+      prev.map((pl) =>
+        pl._id === playlistId
+          ? {
+              ...pl,
+              items: (pl.items || []).filter((m) => getMediaUid(m) !== itemUid),
+            }
+          : pl
+      )
+    );
+
+    try {
+      const response = await fetch(`${API_URL}/api/playlists/${playlistId}/items`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: movie.id, media_type: mediaType }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setPlaylists(previousPlaylists);
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not update playlist.");
+        return;
+      }
+
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      toast.success(`Removed "${displayTitle}" from ${playlistName}`);
+    } catch (error) {
+      console.error(error);
+      setPlaylists(previousPlaylists);
+      toast.error("Network error while removing title.");
+    } finally {
+      setRemovingKey(null);
     }
   };
 
@@ -248,27 +379,44 @@ const Profile = () => {
     setSortBy(next.id);
   };
 
+  const handleSharePlaylist = async (playlist) => {
+    const shareUrl = `${window.location.origin}/playlist/${playlist._id}`;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(shareUrl);
+        setCopiedPlaylistId(playlist._id);
+        toast.success(`Share link copied for "${playlist.name}"`);
+        setTimeout(() => {
+          setCopiedPlaylistId((prev) => (prev === playlist._id ? null : prev));
+        }, 2000);
+        return;
+      }
+    } catch {
+      // Fallback below
+    }
+    toast.info(`Share link: ${shareUrl}`);
+  };
+
   const currentSortLabel =
     SORT_OPTIONS.find((s) => s.id === sortBy)?.label || "Added Order";
-
-  const initials = getInitials(user?.name, user?.username);
+  const limitReached = playlists.length >= maxPlaylists;
 
   return (
     <div
       ref={pageRef}
-      className="min-h-[100dvh] max-w-7xl mx-auto px-4 md:px-8 pt-24 pb-16 text-white"
+      className="min-h-[100dvh] max-w-7xl mx-auto px-4 md:px-8 pt-24 pb-20 text-white"
     >
       <SEO
         title={user?.username ? `${user.username}'s Library` : "My Library"}
-        description="View your Watchlist, Watched films, and Favourite movies on CineFy."
+        description="View your custom playlists, saved movies, and TV series on onVYBE."
       />
 
-      {/* Full-Width Cinema Profile Hero Banner */}
-      <section className="profile-entrance relative overflow-hidden glass-strong glass-sheen rounded-3xl p-6 sm:p-8 lg:p-10 mb-6">
+      {/* Sleek Compact Profile Header */}
+      <section className="profile-entrance relative overflow-hidden glass-strong glass-sheen rounded-3xl p-5 sm:p-7 mb-6">
         {featuredBackdropMovie && (
           <div
             aria-hidden="true"
-            className="absolute inset-0 bg-cover bg-center opacity-25 blur-xl scale-110 pointer-events-none"
+            className="absolute inset-0 bg-cover bg-center opacity-20 blur-xl scale-110 pointer-events-none"
             style={{
               backgroundImage: `url(https://image.tmdb.org/t/p/w500${featuredBackdropMovie.poster_path})`,
             }}
@@ -276,40 +424,39 @@ const Profile = () => {
         )}
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#05070b]/92 via-[#05070b]/78 to-[#05070b]/60 pointer-events-none"
+          className="absolute inset-0 bg-gradient-to-r from-[#05070b]/94 via-[#05070b]/82 to-[#05070b]/65 pointer-events-none"
         />
 
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          {/* Identity */}
-          <div className="flex items-center gap-4 sm:gap-5">
-            <div className="size-16 sm:size-20 rounded-2xl p-[2px] bg-gradient-to-tr from-secondary via-white/30 to-secondary/40 shadow-[0_0_32px_rgba(var(--color-accent-rgb),0.28)] shrink-0">
-              <div className="size-full rounded-[14px] bg-[#070a12]/90 flex items-center justify-center font-display text-xl sm:text-2xl font-bold text-white tracking-tight">
-                {initials}
-              </div>
+        <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="flex items-center gap-4 min-w-0">
+            <div className="size-14 sm:size-16 rounded-2xl glass-pill flex items-center justify-center text-secondary shrink-0 border border-secondary/30">
+              <UserIcon className="size-6 sm:size-7" />
             </div>
 
             <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2.5 mb-1.5">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full glass-pill text-[11px] font-mono-num uppercase tracking-wider text-tertiary">
+              <div className="flex flex-wrap items-center gap-2 mb-1">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full glass-pill text-[11px] font-mono-num uppercase tracking-wider text-tertiary">
                   <Sparkles className="size-3 text-secondary" />
-                  Personal Archive
+                  Library
                 </span>
-                <span className="font-mono-num text-xs text-slate-300 px-2.5 py-1 rounded-full bg-white/[0.05] border border-white/10">
-                  {totalSaved} unique {totalSaved === 1 ? "film" : "films"}
+                <span className="font-mono-num text-[11px] text-slate-300 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10">
+                  {playlists.length} / {maxPlaylists} Playlists
+                </span>
+                <span className="font-mono-num text-[11px] text-slate-300 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10">
+                  {totalSaved} {totalSaved === 1 ? "Title" : "Titles"}
                 </span>
               </div>
 
-              <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white truncate">
-                {user?.name || user?.username || "CineFy Member"}
+              <h1 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white truncate">
+                {user?.name || user?.username || "onVYBE Member"}
               </h1>
-              <p className="font-mono-num text-xs sm:text-sm text-slate-400 mt-0.5">
+              <p className="font-mono-num text-xs text-slate-400">
                 @{user?.username || "member"}
               </p>
             </div>
           </div>
 
-          {/* Quick Header Controls */}
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={toggleTheme}
@@ -327,7 +474,7 @@ const Profile = () => {
               className="pressable glass-primary-btn inline-flex items-center gap-2 bg-secondary hover:bg-(--color-accent-hover) text-slate-950 font-semibold px-5 py-2.5 rounded-full text-xs sm:text-sm min-h-[42px]"
             >
               <Compass className="size-4" />
-              <span>Discover</span>
+              <span>Browse</span>
             </Link>
 
             <button
@@ -344,107 +491,96 @@ const Profile = () => {
         </div>
       </section>
 
-      {/* Interactive 3-Card Bento Collection Switcher (replaces left sidebar) */}
-      <section
-        aria-label="Movie collections"
-        className="profile-entrance grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6"
-      >
-        {COLLECTIONS.map((col) => {
-          const Icon = col.icon;
-          const count = profileData?.[col.apiKey]?.length || 0;
-          const isSelected = activeTab === col.id;
+      {/* Unified Playlist Filter, Search & New Playlist Bar */}
+      <section className="profile-entrance glass rounded-3xl p-4 sm:p-5 mb-6">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3.5">
+          {/* Playlist Tabs + New Button */}
+          <div className="flex flex-wrap items-center gap-2">
+            {playlists.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedView("all")}
+                aria-pressed={resolvedView === "all"}
+                className={`pressable px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium cursor-pointer transition-colors min-h-[38px] ${
+                  resolvedView === "all"
+                    ? "bg-secondary text-slate-950 font-semibold"
+                    : "glass-pill text-slate-200 hover:text-white"
+                }`}
+              >
+                All Playlists
+              </button>
+            )}
 
-          return (
-            <button
-              key={col.id}
-              type="button"
-              onClick={() => setActiveTab(col.id)}
-              aria-pressed={isSelected}
-              className={`pressable glass-click-card relative overflow-hidden rounded-3xl p-5 sm:p-6 text-left cursor-pointer flex flex-col justify-between gap-4 transition-[border-color,box-shadow] duration-300 ${
-                isSelected
-                  ? "border-secondary/60 shadow-[0_20px_50px_-12px_rgba(var(--color-accent-rgb),0.32)]"
-                  : "opacity-85 hover:opacity-100"
-              }`}
-            >
-              {/* Active subtle inner glow */}
-              {isSelected && (
-                <motion.div
-                  layoutId="profile-active-card-glow"
-                  transition={{ type: "spring", stiffness: 280, damping: 28 }}
-                  className={`absolute inset-0 bg-gradient-to-br ${col.glowClass} via-transparent to-transparent pointer-events-none`}
-                />
-              )}
-
-              <div className="relative z-10 flex items-center justify-between w-full">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className={`size-9 rounded-xl flex items-center justify-center bg-white/[0.06] border border-white/15 ${col.accentClass}`}
-                  >
-                    <Icon className="size-4" />
-                  </span>
-                  <span className="font-display text-base sm:text-lg font-semibold text-white">
-                    {col.label}
-                  </span>
-                </div>
-
-                <span className="font-mono-num text-2xl sm:text-3xl font-bold text-white">
-                  {count}
-                </span>
-              </div>
-
-              <div className="relative z-10 flex items-center justify-between w-full">
-                <span className="text-xs text-slate-400">{col.subtitle}</span>
-                <span
-                  className={`h-1.5 rounded-full transition-all duration-300 ${
-                    isSelected ? "w-6 bg-secondary" : "w-1.5 bg-white/25"
+            {playlists.map((pl) => {
+              const active = resolvedView === pl._id;
+              return (
+                <button
+                  key={pl._id}
+                  type="button"
+                  onClick={() => setSelectedView(pl._id)}
+                  aria-pressed={active}
+                  className={`pressable inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium cursor-pointer transition-colors min-h-[38px] max-w-[200px] ${
+                    active
+                      ? "bg-secondary text-slate-950 font-semibold"
+                      : "glass-pill text-slate-200 hover:text-white"
                   }`}
-                />
-              </div>
-            </button>
-          );
-        })}
-      </section>
+                >
+                  <span className="truncate">{pl.name}</span>
+                  <span
+                    className={`font-mono-num text-[11px] px-1.5 py-0.2 rounded-full ${
+                      active
+                        ? "bg-black/20 text-slate-950"
+                        : "bg-white/[0.08] text-slate-300"
+                    }`}
+                  >
+                    {pl.items?.length || 0}
+                  </span>
+                </button>
+              );
+            })}
 
-      {/* Active Collection Gallery */}
-      <section className="profile-entrance glass glass-sheen rounded-3xl p-5 sm:p-8 min-h-[440px] flex flex-col">
-        {/* Toolbar: Title + Filter + Sort */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-6 mb-6 border-b border-white/10">
-          <div className="flex items-center gap-3">
-            <span
-              className={`size-10 rounded-2xl glass-pill flex items-center justify-center ${activeCollection.accentClass}`}
-            >
-              <ActiveIcon className="size-5" />
-            </span>
-            <div>
-              <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-white">
-                {activeCollection.label}
-              </h2>
-              <p className="text-xs text-slate-400">
-                Showing{" "}
-                <span className="font-mono-num text-slate-200">
-                  {displayedMovies.length}
-                </span>{" "}
-                of{" "}
-                <span className="font-mono-num text-slate-200">
-                  {rawMovies.length}
-                </span>{" "}
-                {rawMovies.length === 1 ? "title" : "titles"}
-              </p>
-            </div>
+            {!limitReached ? (
+              <button
+                type="button"
+                onClick={() => setShowCreateForm((prev) => !prev)}
+                aria-expanded={showCreateForm}
+                className={`pressable inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs sm:text-sm font-semibold cursor-pointer min-h-[38px] border transition-colors ${
+                  showCreateForm
+                    ? "bg-secondary/20 border-secondary/50 text-secondary"
+                    : "border-dashed border-white/25 text-slate-200 hover:border-secondary hover:text-white bg-white/[0.02]"
+                }`}
+              >
+                {showCreateForm ? (
+                  <>
+                    <X className="size-3.5" />
+                    <span>Cancel</span>
+                  </>
+                ) : (
+                  <>
+                    <Plus className="size-3.5 text-secondary" />
+                    <span>New Playlist</span>
+                  </>
+                )}
+              </button>
+            ) : (
+              <span className="font-mono-num text-xs px-3 py-1.5 rounded-full bg-amber-500/10 border border-amber-400/25 text-amber-200">
+                6 / 6 Limit
+              </span>
+            )}
           </div>
 
-          {rawMovies.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2.5">
-              {/* Inline Collection Search */}
-              <div className="flex items-center glass-input rounded-full px-3.5 py-1.5 w-full sm:w-56">
+          {/* Search & Sort Controls */}
+          {playlists.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              <div className="flex items-center glass-input rounded-full px-3.5 py-1.5 flex-1 sm:flex-none sm:w-52">
                 <Search className="size-3.5 text-slate-400 shrink-0" />
                 <input
                   type="text"
-                  aria-label={`Filter ${activeCollection.label}`}
-                  placeholder={`Filter ${activeCollection.label.toLowerCase()}...`}
+                  aria-label="Filter saved titles"
+                  placeholder="Filter titles..."
                   value={filterQuery}
                   onChange={(e) => setFilterQuery(e.target.value)}
-                  className="bg-transparent outline-none flex-1 text-xs sm:text-sm text-white placeholder:text-slate-500 px-2 py-0.5"
+                  className="bg-transparent outline-none flex-1 min-w-0 text-xs sm:text-sm text-white placeholder:text-slate-500 px-2 py-0.5"
                 />
                 {filterQuery && (
                   <button
@@ -458,11 +594,10 @@ const Profile = () => {
                 )}
               </div>
 
-              {/* Sort Cycle Button */}
               <button
                 type="button"
                 onClick={cycleSort}
-                className="pressable glass-pill inline-flex items-center gap-2 px-4 py-2 rounded-full text-xs sm:text-sm font-medium text-slate-200 cursor-pointer min-h-[38px]"
+                className="pressable glass-pill inline-flex items-center gap-2 px-3.5 py-2 rounded-full text-xs sm:text-sm font-medium text-slate-200 cursor-pointer min-h-[38px]"
               >
                 <ArrowUpDown className="size-3.5 text-secondary" />
                 <span>{currentSortLabel}</span>
@@ -471,95 +606,302 @@ const Profile = () => {
           )}
         </div>
 
-        {/* Grid / Loading / Empty */}
-        {isLoading ? (
-          <div className="flex-1 flex items-center justify-center py-20">
-            <Loader2 className="size-8 animate-spin text-secondary" />
+        {/* Inline Expandable Create Playlist Form */}
+        <AnimatePresence initial={false}>
+          {showCreateForm && !limitReached && (
+            <motion.form
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -6 }}
+              transition={{ duration: 0.2, ease: [0.23, 1, 0.32, 1] }}
+              onSubmit={handleCreatePlaylist}
+              className="mt-4 pt-4 border-t border-white/10 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
+            >
+              <input
+                type="text"
+                autoFocus
+                aria-label="New playlist name"
+                maxLength={40}
+                placeholder="Enter playlist name (e.g. Late Night Thrillers)..."
+                value={newPlaylistName}
+                onChange={(e) => setNewPlaylistName(e.target.value)}
+                className="glass-input rounded-full px-4 py-2.5 text-sm text-white placeholder:text-slate-500 flex-1"
+              />
+              <button
+                type="submit"
+                disabled={!newPlaylistName.trim() || isCreating}
+                className="pressable glass-primary-btn inline-flex items-center justify-center gap-2 bg-secondary hover:bg-(--color-accent-hover) text-slate-950 font-semibold px-6 py-2.5 rounded-full text-xs sm:text-sm disabled:opacity-50 cursor-pointer min-h-[42px] whitespace-nowrap"
+              >
+                {isCreating ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <>
+                    <Plus className="size-4" />
+                    <span>Create Playlist</span>
+                  </>
+                )}
+              </button>
+            </motion.form>
+          )}
+        </AnimatePresence>
+      </section>
+
+      {/* Main Content: Loading / Empty State / Playlist Shelves with Movie Cards */}
+      {isLoading ? (
+        <div className="glass rounded-3xl p-16 flex items-center justify-center">
+          <Loader2 className="size-8 animate-spin text-secondary" />
+        </div>
+      ) : playlists.length === 0 ? (
+        <section className="profile-entrance glass glass-sheen rounded-3xl p-10 sm:p-14 text-center flex flex-col items-center">
+          <div className="size-16 rounded-2xl glass-pill flex items-center justify-center mb-5 text-secondary">
+            <FolderPlus className="size-7" />
           </div>
-        ) : (
-          <AnimatePresence mode="wait">
-            {rawMovies.length === 0 ? (
-              <motion.div
-                key={activeTab + "-empty"}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
-                className="flex-1 flex flex-col items-center justify-center text-center max-w-md mx-auto py-14"
+          <h2 className="font-display text-2xl font-bold text-white mb-2">
+            Create your first playlist
+          </h2>
+          <p className="text-sm text-slate-400 max-w-md mb-6 leading-relaxed">
+            Name up to {maxPlaylists} custom playlists, then open any movie or TV series and add it from the pop-up.
+          </p>
+          <form
+            onSubmit={handleCreatePlaylist}
+            className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full max-w-md"
+          >
+            <input
+              type="text"
+              aria-label="First playlist name"
+              maxLength={40}
+              placeholder="e.g. Weekend Sci-Fi"
+              value={newPlaylistName}
+              onChange={(e) => setNewPlaylistName(e.target.value)}
+              className="glass-input rounded-full px-4 py-3 text-sm text-white placeholder:text-slate-500 flex-1"
+            />
+            <button
+              type="submit"
+              disabled={!newPlaylistName.trim() || isCreating}
+              className="pressable glass-primary-btn inline-flex items-center justify-center gap-2 bg-secondary hover:bg-(--color-accent-hover) text-slate-950 font-semibold px-6 py-3 rounded-full text-sm disabled:opacity-50 cursor-pointer min-h-[46px] whitespace-nowrap"
+            >
+              {isCreating ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <>
+                  <Plus className="size-4" />
+                  <span>Create</span>
+                </>
+              )}
+            </button>
+          </form>
+        </section>
+      ) : (
+        <div className="flex flex-col gap-6">
+          {visiblePlaylists.map((pl) => {
+            const isEditing = editingPlaylistId === pl._id;
+            const isConfirmingDelete = confirmDeleteId === pl._id;
+
+            return (
+              <section
+                key={pl._id}
+                aria-labelledby={`playlist-title-${pl._id}`}
+                className="profile-entrance glass glass-sheen rounded-3xl p-5 sm:p-7"
               >
-                <div
-                  className={`size-20 rounded-3xl glass-pill flex items-center justify-center mb-5 ${activeCollection.accentClass}`}
-                >
-                  <ActiveIcon className="size-8" />
+                {/* Playlist Shelf Header */}
+                <div className="flex flex-wrap items-center justify-between gap-3 pb-5 mb-5 border-b border-white/10">
+                  <div className="flex items-center gap-3 min-w-0 flex-1">
+                    <span className="size-10 rounded-2xl glass-pill flex items-center justify-center text-secondary shrink-0">
+                      <ListMusic className="size-5" />
+                    </span>
+
+                    {isEditing ? (
+                      <form
+                        onSubmit={(e) => handleRenameSubmit(e, pl._id)}
+                        className="flex items-center gap-2 flex-1 max-w-sm min-w-0"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={40}
+                          aria-label="Edit playlist name"
+                          value={editingName}
+                          onChange={(e) => setEditingName(e.target.value)}
+                          className="glass-input rounded-xl px-3 py-1.5 text-sm text-white flex-1 min-w-0"
+                        />
+                        <button
+                          type="submit"
+                          aria-label="Save playlist name"
+                          disabled={isRenaming || !editingName.trim()}
+                          className="size-8 rounded-xl bg-secondary text-slate-950 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <Check className="size-4" />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Cancel rename"
+                          onClick={() => setEditingPlaylistId(null)}
+                          className="size-8 rounded-xl glass-pill text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+                        >
+                          <X className="size-4" />
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="min-w-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                        <h2
+                          id={`playlist-title-${pl._id}`}
+                          className="font-display text-lg sm:text-2xl font-bold tracking-tight text-white break-words"
+                        >
+                          {pl.name}
+                        </h2>
+                        <span className="font-mono-num text-xs px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-slate-300 shrink-0">
+                          {pl.totalItems}{" "}
+                          {pl.totalItems === 1 ? "title" : "titles"}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Playlist Actions: Rename & Delete */}
+                  {!isEditing && (
+                    <div className="flex items-center gap-2 shrink-0">
+                      {isConfirmingDelete ? (
+                        <>
+                          <button
+                            type="button"
+                            disabled={deletingPlaylistId === pl._id}
+                            onClick={() => handleDeletePlaylist(pl._id)}
+                            className="px-3.5 py-1.5 rounded-full bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs font-semibold cursor-pointer min-h-[36px]"
+                          >
+                            {deletingPlaylistId === pl._id
+                              ? "Deleting..."
+                              : "Confirm Delete"}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-3 py-1.5 rounded-full glass-pill text-slate-300 text-xs cursor-pointer min-h-[36px]"
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            aria-label={`Share ${pl.name}`}
+                            title="Copy share link"
+                            onClick={() => handleSharePlaylist(pl)}
+                            className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-medium text-slate-300 hover:text-secondary cursor-pointer min-h-[36px]"
+                          >
+                            {copiedPlaylistId === pl._id ? (
+                              <>
+                                <Check className="size-3.5 text-secondary" />
+                                <span className="hidden sm:inline text-secondary">
+                                  Copied
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <Share2 className="size-3.5" />
+                                <span className="hidden sm:inline">Share</span>
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Rename ${pl.name}`}
+                            title="Rename playlist"
+                            onClick={() => {
+                              setEditingPlaylistId(pl._id);
+                              setEditingName(pl.name);
+                              setConfirmDeleteId(null);
+                            }}
+                            className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-medium text-slate-300 hover:text-white cursor-pointer min-h-[36px]"
+                          >
+                            <Pencil className="size-3.5" />
+                            <span className="hidden sm:inline">Rename</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${pl.name}`}
+                            title="Delete playlist"
+                            onClick={() => {
+                              setConfirmDeleteId(pl._id);
+                              setEditingPlaylistId(null);
+                            }}
+                            className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-medium text-slate-300 hover:text-rose-300 cursor-pointer min-h-[36px]"
+                          >
+                            <Trash2 className="size-3.5" />
+                            <span className="hidden sm:inline">Delete</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
                 </div>
-                <h3 className="font-display text-xl font-bold text-white mb-2">
-                  Nothing in {activeCollection.label} yet
-                </h3>
-                <p className="text-sm text-slate-400 mb-7 leading-relaxed">
-                  Browse trending and top-rated releases on CineFy to start curating your {activeCollection.label.toLowerCase()} collection.
-                </p>
-                <Link
-                  to="/"
-                  className="pressable glass-primary-btn inline-flex items-center gap-2 bg-secondary hover:bg-(--color-accent-hover) text-slate-950 font-semibold px-6 py-3 rounded-full text-sm"
-                >
-                  <Compass className="size-4" />
-                  <span>Explore Movies</span>
-                </Link>
-              </motion.div>
-            ) : displayedMovies.length === 0 ? (
-              <motion.div
-                key={activeTab + "-no-filter-match"}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.2 }}
-                className="flex-1 flex flex-col items-center justify-center text-center py-14 gap-3"
-              >
-                <Film className="size-9 text-slate-500" />
-                <p className="text-sm text-slate-300">
-                  No titles match "{filterQuery}" in {activeCollection.label}.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => setFilterQuery("")}
-                  className="pressable glass-pill px-4 py-2 rounded-full text-xs font-semibold text-white cursor-pointer"
-                >
-                  Clear Filter
-                </button>
-              </motion.div>
-            ) : (
-              <motion.div
-                key={activeTab + "-grid"}
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.25, ease: [0.23, 1, 0.32, 1] }}
-                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5"
-              >
-                {displayedMovies.map((movie) => (
-                  <div key={movie.id} className="relative group/item">
-                    <MovieCard movie={movie} compact={true} />
+
+                {/* Movie & TV Cards inside this Playlist */}
+                {pl.totalItems === 0 ? (
+                  <div className="rounded-2xl bg-white/[0.02] border border-white/[0.07] px-5 py-6 flex flex-col sm:flex-row items-center justify-between gap-4">
+                    <div className="flex items-center gap-3 text-slate-400">
+                      <Film className="size-5 text-slate-500 shrink-0" />
+                      <p className="text-sm">
+                        No titles in <span className="text-white font-medium">{pl.name}</span> yet.
+                      </p>
+                    </div>
+                    <Link
+                      to="/"
+                      className="pressable inline-flex items-center gap-2 px-4 py-2 rounded-full glass-pill text-xs font-semibold text-secondary hover:text-white shrink-0"
+                    >
+                      <Compass className="size-3.5" />
+                      <span>Browse Titles</span>
+                    </Link>
+                  </div>
+                ) : pl.visibleItems.length === 0 ? (
+                  <div className="rounded-2xl bg-white/[0.02] border border-white/[0.07] px-5 py-6 flex items-center justify-between gap-4">
+                    <p className="text-sm text-slate-400">
+                      No titles matching &ldquo;{filterQuery}&rdquo; in {pl.name}.
+                    </p>
                     <button
                       type="button"
-                      onClick={(e) => handleRemoveFromList(e, movie)}
-                      disabled={removingId === movie.id}
-                      aria-label={`Remove ${movie.title} from ${activeCollection.label}`}
-                      title={`Remove from ${activeCollection.label}`}
-                      className="pressable absolute top-3.5 left-3.5 z-30 size-8 rounded-full glass-pill flex items-center justify-center text-slate-200 hover:text-rose-300 opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer"
+                      onClick={() => setFilterQuery("")}
+                      className="pressable px-3.5 py-1.5 rounded-full glass-pill text-xs font-semibold text-white cursor-pointer"
                     >
-                      {removingId === movie.id ? (
-                        <Loader2 className="size-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="size-3.5" />
-                      )}
+                      Clear Filter
                     </button>
                   </div>
-                ))}
-              </motion.div>
-            )}
-          </AnimatePresence>
-        )}
-      </section>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+                    {pl.visibleItems.map((movie) => {
+                      const itemUid = getMediaUid(movie);
+                      const removeKey = `${pl._id}:${itemUid}`;
+                      const displayTitle = movie.title || movie.name || "Untitled";
+
+                      return (
+                        <div key={removeKey} className="relative group/item">
+                          <MovieCard movie={movie} compact={true} />
+                          <button
+                            type="button"
+                            onClick={(e) =>
+                              handleRemoveFromPlaylist(e, pl._id, pl.name, movie)
+                            }
+                            disabled={removingKey === removeKey}
+                            aria-label={`Remove ${displayTitle} from ${pl.name}`}
+                            title={`Remove from ${pl.name}`}
+                            className="pressable absolute bottom-3 right-3 z-30 size-8 rounded-full glass-pill flex items-center justify-center text-slate-200 hover:text-rose-300 opacity-0 group-hover/item:opacity-100 focus-visible:opacity-100 transition-opacity duration-200 cursor-pointer"
+                          >
+                            {removingKey === removeKey ? (
+                              <Loader2 className="size-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="size-3.5" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 };

@@ -1,6 +1,6 @@
 import { Helmet } from "react-helmet-async";
 
-const SITE_NAME = "CineFy";
+const SITE_NAME = "onVYBE";
 const DEFAULT_IMAGE = "/favicon.svg";
 
 /**
@@ -8,14 +8,14 @@ const DEFAULT_IMAGE = "/favicon.svg";
  */
 const SEO = ({
   title,
-  description = "Discover trending movies, watch trailers, build your watchlist, and track everything you have seen in one place.",
+  description = "Discover trending movies and TV series, watch trailers, and save titles to custom playlists.",
   image = DEFAULT_IMAGE,
   url,
   type = "website",
 }) => {
   const fullTitle = title
     ? `${title} | ${SITE_NAME}`
-    : `${SITE_NAME} | Discover, Track & Explore Cinema`;
+    : `${SITE_NAME} | Movies & TV Series`;
 
   return (
     <Helmet>

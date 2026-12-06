@@ -22,7 +22,7 @@ if (clientUrl && clientUrl !== '*') {
       return callback(new Error(`CORS error: Origin ${origin} not allowed`));
     },
     credentials: true,
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
     allowedHeaders: ['Content-Type', 'Authorization']
   }));
 } else {
@@ -47,7 +47,7 @@ if (!MONGODB_URI) {
 app.get('/', (req, res) => {
   res.json({
     status: 'ok',
-    message: 'CineFy API is running',
+    message: 'onVYBE API is running',
     timestamp: new Date().toISOString()
   });
 });
@@ -110,45 +110,25 @@ app.post('/login', async (req, res) => {
   }
 });
 
-// 3. Add to list API (watched, toWatch, favourites)
-app.post('/api/movies/:listType', auth, async (req, res) => {
-  try {
-    const { listType } = req.params;
-    const movie = req.body; // Expecting the entire movie object or ID
-    
-    if (!['watched', 'toWatch', 'favourites'].includes(listType)) {
-      return res.status(400).json({ error: 'Invalid list type' });
-    }
+const MAX_PLAYLISTS = User.MAX_PLAYLISTS || 6;
 
-    if (!movie || !movie.id) {
-      return res.status(400).json({ error: 'Invalid movie data: ID is required' });
-    }
+const normalizeMediaPayload = (item) => {
+  const mediaType = item.media_type === 'tv' ? 'tv' : 'movie';
+  return {
+    id: item.id,
+    media_type: mediaType,
+    uid: `${mediaType}:${item.id}`,
+    title: item.title || item.name || 'Untitled',
+    name: item.name,
+    poster_path: item.poster_path || null,
+    vote_average: typeof item.vote_average === 'number' ? item.vote_average : 0,
+    overview: item.overview || '',
+    release_date: item.release_date || item.first_air_date || '',
+    addedAt: new Date(),
+  };
+};
 
-    const user = await User.findById(req.user.userId);
-    if (!user) return res.status(404).json({ error: 'User not found' });
-
-    // Toggle logic
-    const existingIndex = user[listType].findIndex(m => m.id === movie.id);
-    let actionMessage = '';
-    if (existingIndex > -1) {
-      user[listType].splice(existingIndex, 1);
-      actionMessage = `Movie removed from ${listType}`;
-    } else {
-      user[listType].push(movie);
-      actionMessage = `Movie added to ${listType}`;
-    }
-    
-    user.markModified(listType);
-    await user.save();
-
-    res.json({ message: actionMessage, [listType]: user[listType] });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ error: 'Server error while adding movie' });
-  }
-});
-
-// 4. Get profile data API (get watched, toWatch, favourites)
+// 3. Get profile data + custom playlists
 app.get('/api/profile', auth, async (req, res) => {
   try {
     const user = await User.findById(req.user.userId).select('-password');
@@ -157,13 +137,229 @@ app.get('/api/profile', auth, async (req, res) => {
     res.json({
       fullName: user.fullName,
       username: user.username,
-      watched: user.watched,
-      toWatch: user.toWatch,
-      favourites: user.favourites
+      maxPlaylists: MAX_PLAYLISTS,
+      playlists: user.playlists || [],
     });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Server error while fetching profile' });
+  }
+});
+
+// 4. Create a custom playlist (max 6 per user; optionally adds an initial show)
+app.post('/api/playlists', auth, async (req, res) => {
+  try {
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const initialItem = req.body?.item;
+
+    if (!rawName) {
+      return res.status(400).json({ error: 'Playlist name is required.' });
+    }
+    if (rawName.length > 40) {
+      return res.status(400).json({ error: 'Playlist name must be 40 characters or fewer.' });
+    }
+
+    const user = await User.findById(req.user.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    if (!Array.isArray(user.playlists)) {
+      user.playlists = [];
+    }
+
+    if (user.playlists.length >= MAX_PLAYLISTS) {
+      return res.status(400).json({
+        error: `Maximum limit of ${MAX_PLAYLISTS} playlists reached.`,
+      });
+    }
+
+    const duplicate = user.playlists.some(
+      (p) => p.name.toLowerCase() === rawName.toLowerCase()
+    );
+    if (duplicate) {
+      return res.status(409).json({ error: 'A playlist with this name already exists.' });
+    }
+
+    const items = [];
+    if (initialItem && initialItem.id) {
+      items.push(normalizeMediaPayload(initialItem));
+    }
+
+    user.playlists.push({ name: rawName, items });
+    await user.save();
+
+    const createdPlaylist = user.playlists[user.playlists.length - 1];
+    res.status(201).json({
+      message: initialItem?.id
+        ? `Created "${rawName}" and added title`
+        : `Created playlist "${rawName}"`,
+      playlist: createdPlaylist,
+      playlists: user.playlists,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Server error while creating playlist' });
+  }
+});
+
+// 5. Rename a custom playlist
+app.patch('/api/playlists/:playlistId', auth, async (req, res) => {
+  try {
+    const { playlistId } = req.params;
+    const rawName = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+
+    if (!mongoose.Types.ObjectId.isValid(playlistId)) {
+      return res.status(400).json({ error: 'Invalid playlist ID.' });
+    }
+    if (!rawName) {
+      return res.status(400).json({ error: 'Playlist name is required.' });
+    }
+    if (rawName.length > 40) {
+      return res.status(400).json({ error: 'Playlist name must be 40 characters or fewer.' });
+    }
+
+    const user = await User.findById(req.user.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const playlist = user.playlists?.id(playlistId);
+    if (!playlist) return res.status(404).json({ error: 'Playlist not found.' });
+
+    const duplicate = user.playlists.some(
+      (p) =>
+        String(p._id) !== String(playlistId) &&
+        p.name.toLowerCase() === rawName.toLowerCase()
+    );
+    if (duplicate) {
+      return res.status(409).json({ error: 'Another playlist already uses that name.' });
+    }
+
+    playlist.name = rawName;
+    await user.save();
+
+    res.json({
+      message: `Renamed playlist to "${rawName}"`,
+      playlist,
+      playlists: user.playlists,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Server error while renaming playlist' });
+  }
+});
+
+// 6. Delete a custom playlist
+app.delete('/api/playlists/:playlistId', auth, async (req, res) => {
+  try {
+    const { playlistId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(playlistId)) {
+      return res.status(400).json({ error: 'Invalid playlist ID.' });
+    }
+
+    const user = await User.findById(req.user.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const playlist = user.playlists?.id(playlistId);
+    if (!playlist) return res.status(404).json({ error: 'Playlist not found.' });
+
+    const deletedName = playlist.name;
+    user.playlists.pull(playlistId);
+    await user.save();
+
+    res.json({
+      message: `Deleted playlist "${deletedName}"`,
+      playlists: user.playlists,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Server error while deleting playlist' });
+  }
+});
+
+// 7. Toggle a movie or TV series inside a specific playlist
+app.post('/api/playlists/:playlistId/items', auth, async (req, res) => {
+  try {
+    const { playlistId } = req.params;
+    const item = req.body;
+
+    if (!mongoose.Types.ObjectId.isValid(playlistId)) {
+      return res.status(400).json({ error: 'Invalid playlist ID.' });
+    }
+    if (!item || !item.id) {
+      return res.status(400).json({ error: 'Invalid media data: ID is required.' });
+    }
+
+    const user = await User.findById(req.user.userId);
+    if (!user) return res.status(404).json({ error: 'User not found' });
+
+    const playlist = user.playlists?.id(playlistId);
+    if (!playlist) return res.status(404).json({ error: 'Playlist not found.' });
+
+    const normalizedItem = normalizeMediaPayload(item);
+
+    // Match by both numeric ID and media_type so movies & TV shows with identical TMDB IDs never clash
+    const existingIndex = playlist.items.findIndex((m) => {
+      const savedType = m.media_type === 'tv' ? 'tv' : 'movie';
+      return (
+        String(m.id) === String(normalizedItem.id) &&
+        savedType === normalizedItem.media_type
+      );
+    });
+
+    let added = false;
+    let actionMessage = '';
+    if (existingIndex > -1) {
+      playlist.items.splice(existingIndex, 1);
+      actionMessage = `Removed from "${playlist.name}"`;
+    } else {
+      playlist.items.push(normalizedItem);
+      added = true;
+      actionMessage = `Added to "${playlist.name}"`;
+    }
+
+    user.markModified('playlists');
+    await user.save();
+
+    res.json({
+      message: actionMessage,
+      added,
+      playlist,
+      playlists: user.playlists,
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Server error while updating playlist' });
+  }
+});
+
+// 8. Public shared playlist lookup (returns sender username + playlist without auth)
+app.get('/api/playlists/shared/:playlistId', async (req, res) => {
+  try {
+    const { playlistId } = req.params;
+    if (!mongoose.Types.ObjectId.isValid(playlistId)) {
+      return res.status(400).json({ error: 'Invalid playlist link.' });
+    }
+
+    const user = await User.findOne({ 'playlists._id': playlistId }).select('username fullName playlists');
+    const playlist = user?.playlists?.id(playlistId);
+
+    if (!user || !playlist) {
+      return res.status(404).json({ error: 'Playlist not found or no longer available.' });
+    }
+
+    res.json({
+      owner: {
+        username: user.username,
+        fullName: user.fullName,
+      },
+      playlist: {
+        _id: playlist._id,
+        name: playlist.name,
+        items: playlist.items || [],
+        createdAt: playlist.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Server error while loading shared playlist' });
   }
 });
 

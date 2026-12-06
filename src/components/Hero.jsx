@@ -7,7 +7,7 @@ import { Play, Info, Star, Calendar, RotateCw, Sparkles } from "lucide-react";
 import { Swiper, SwiperSlide } from "swiper/react";
 import { Autoplay, EffectCards } from "swiper/modules";
 import { toast } from "sonner";
-import { tmdb, endpoints } from "../services/tmdb";
+import { tmdb, endpoints, normalizeMediaItem } from "../services/tmdb";
 import TrailerModal from "./TrailerModal";
 
 import "swiper/css";
@@ -37,7 +37,7 @@ const HeroError = ({ onRetry }) => (
   <section className="w-full pt-24 pb-6 px-4 md:px-8 max-w-7xl mx-auto">
     <div className="glass rounded-3xl min-h-[380px] flex flex-col items-center justify-center gap-5 p-8 text-center">
       <p className="text-slate-300 text-lg font-medium">
-        Unable to load featured cinema right now.
+        Unable to load featured titles right now.
       </p>
       <button
         type="button"
@@ -68,7 +68,7 @@ const Hero = () => {
 
   const handleTrailer = async (movie) => {
     try {
-      const res = await tmdb.get(endpoints.movieVideos(movie.id));
+      const res = await tmdb.get(endpoints.mediaVideos(movie.media_type, movie.id));
       const videos = res.data?.results || [];
       const trailer =
         videos.find((v) => v.type === "Trailer" && v.site === "YouTube") ||
@@ -96,15 +96,20 @@ const Hero = () => {
   useEffect(() => {
     let active = true;
     tmdb
-      .get(endpoints.trending)
+      .get(endpoints.trendingAll)
       .then((res) => {
         if (!active) return;
-        const results = (res.data?.results || []).filter((m) => m.poster_path);
+        const results = (res.data?.results || [])
+          .filter(
+            (m) =>
+              (m.media_type === "movie" || m.media_type === "tv") && m.poster_path
+          )
+          .map((m) => normalizeMediaItem(m));
         setMovies(results.slice(0, 5));
         setHasError(false);
       })
       .catch((error) => {
-        console.error("Failed to fetch hero movies:", error);
+        console.error("Failed to fetch hero titles:", error);
         if (active) setHasError(true);
       })
       .finally(() => {
@@ -164,7 +169,7 @@ const Hero = () => {
         <AnimatePresence mode="sync">
           {backdropUrl && (
             <motion.div
-              key={activeMovie.id + "-bg"}
+              key={`${activeMovie.uid}-bg`}
               initial={{ opacity: 0 }}
               animate={{ opacity: 0.34 }}
               exit={{ opacity: 0 }}
@@ -192,6 +197,9 @@ const Hero = () => {
                 <Sparkles className="size-3.5 text-secondary" />
                 Trending This Week
               </span>
+              <span className="px-2.5 py-1 rounded-full glass-pill font-mono-num text-[11px] uppercase tracking-wider text-secondary">
+                {activeMovie.media_type === "tv" ? "TV Series" : "Movie"}
+              </span>
               <span className="font-mono-num text-xs text-slate-400">
                 0{activeMovieIndex + 1} / 0{movies.length}
               </span>
@@ -199,7 +207,7 @@ const Hero = () => {
 
             <AnimatePresence mode="wait">
               <motion.div
-                key={activeMovie.id + "-copy"}
+                key={`${activeMovie.uid}-copy`}
                 initial={
                   reduceMotion
                     ? { opacity: 0 }
@@ -255,8 +263,8 @@ const Hero = () => {
 
                   <button
                     type="button"
-                    onClick={() => navigate(`/movie/${activeMovie.id}`)}
-                    className="pressable inline-flex items-center gap-2.5 glass-pill hover:bg-white/15 text-white px-6 py-3.5 rounded-full font-semibold text-sm cursor-pointer min-h-[48px] whitespace-nowrap"
+                    onClick={() => navigate(`/${activeMovie.media_type}/${activeMovie.id}`)}
+                    className="pressable inline-flex items-center gap-2.5 glass-pill hover:bg-black/60 text-white px-6 py-3.5 rounded-full font-semibold text-sm cursor-pointer min-h-[48px] whitespace-nowrap"
                   >
                     <Info className="size-4 text-secondary" />
                     <span>View Details</span>
@@ -290,7 +298,7 @@ const Hero = () => {
               >
                 {movies.map((movie, index) => (
                   <SwiperSlide
-                    key={movie.id}
+                    key={movie.uid}
                     className="rounded-2xl overflow-hidden shadow-[0_24px_48px_rgba(0,0,0,0.65)] bg-slate-900 cursor-grab active:cursor-grabbing"
                   >
                     <div className="w-full h-full relative">
@@ -304,7 +312,7 @@ const Hero = () => {
                         height={750}
                         className="w-full h-full object-cover"
                       />
-                      <div className="absolute inset-0 rounded-2xl border border-white/25 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] pointer-events-none" />
+                      <div className="absolute inset-0 rounded-2xl border border-white/10 pointer-events-none" />
                     </div>
                   </SwiperSlide>
                 ))}
@@ -321,7 +329,7 @@ const Hero = () => {
                 const isActive = index === activeMovieIndex;
                 return (
                   <button
-                    key={movie.id}
+                    key={movie.uid}
                     type="button"
                     role="tab"
                     aria-selected={isActive}

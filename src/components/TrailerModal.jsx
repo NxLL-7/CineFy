@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { X, Film } from "lucide-react";
+import { X } from "lucide-react";
+import OnVybeLogo from "./OnVybeLogo";
 
 const TrailerModal = ({ isOpen, onClose, trailerKey, title = "Official Trailer" }) => {
   const modalRef = useRef(null);
@@ -43,7 +44,7 @@ const TrailerModal = ({ isOpen, onClose, trailerKey, title = "Official Trailer" 
             {/* Modal Header */}
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-white/10">
               <div className="flex items-center gap-2.5 min-w-0">
-                <Film className="size-4 text-secondary shrink-0" />
+                <OnVybeLogo size={22} showWordmark={false} />
                 <span className="font-display font-semibold text-sm md:text-base text-white truncate">
                   {title}
                 </span>

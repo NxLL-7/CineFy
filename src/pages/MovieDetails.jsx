@@ -8,9 +8,8 @@ import {
   Calendar,
   Clock,
   Play,
-  Bookmark,
-  CheckCircle2,
-  Heart,
+  ListPlus,
+  ListChecks,
   Users,
   Film,
   Globe,
@@ -20,8 +19,9 @@ import {
 import { toast } from "sonner";
 import MovieCard from "../components/MovieCard";
 import TrailerModal from "../components/TrailerModal";
+import PlaylistPickerModal from "../components/PlaylistPickerModal";
 import SEO from "../components/SEO";
-import { tmdb, endpoints } from "../services/tmdb";
+import { tmdb, endpoints, normalizeMediaItem } from "../services/tmdb";
 import { useAuth } from "../context/AuthContext";
 import { API_URL } from "../config";
 import {
@@ -34,8 +34,9 @@ import {
 
 gsap.registerPlugin(useGSAP);
 
-const MovieDetails = () => {
+const MovieDetails = ({ mediaType = "movie" }) => {
   const { id } = useParams();
+  const activeType = mediaType === "tv" ? "tv" : "movie";
 
   const [movie, setMovie] = useState(null);
   const [trailer, setTrailer] = useState(null);
@@ -46,9 +47,10 @@ const MovieDetails = () => {
   const [hasError, setHasError] = useState(false);
 
   const { user, logout } = useAuth();
-  const [inWatchlist, setInWatchlist] = useState(false);
-  const [inWatched, setInWatched] = useState(false);
-  const [inFavorites, setInFavorites] = useState(false);
+  const [playlists, setPlaylists] = useState([]);
+  const [maxPlaylists, setMaxPlaylists] = useState(6);
+  const [showPlaylistModal, setShowPlaylistModal] = useState(false);
+  const [busyPlaylistId, setBusyPlaylistId] = useState(null);
 
   const [retryCount, setRetryCount] = useState(0);
   const pageRef = useRef(null);
@@ -64,15 +66,15 @@ const MovieDetails = () => {
     let active = true;
 
     Promise.all([
-      tmdb.get(endpoints.movieDetails(id)),
-      tmdb.get(endpoints.movieVideos(id)),
-      tmdb.get(endpoints.movieCredits(id)),
-      tmdb.get(endpoints.similarMovies(id)),
+      tmdb.get(endpoints.mediaDetails(activeType, id)),
+      tmdb.get(endpoints.mediaVideos(activeType, id)),
+      tmdb.get(endpoints.mediaCredits(activeType, id)),
+      tmdb.get(endpoints.similarMedia(activeType, id)),
     ])
       .then(([detailsRes, videoRes, castRes, similarRes]) => {
         if (!active) return;
 
-        setMovie(detailsRes.data);
+        setMovie(normalizeMediaItem(detailsRes.data, activeType));
         setHasError(false);
 
         const videos = videoRes.data?.results || [];
@@ -84,20 +86,24 @@ const MovieDetails = () => {
         setCast(
           (castRes.data?.cast || []).filter((a) => a.profile_path).slice(0, 12)
         );
-        setSimilarMovies(similarRes.data?.results || []);
+        setSimilarMovies(
+          (similarRes.data?.results || []).map((item) =>
+            normalizeMediaItem(item, activeType)
+          )
+        );
       })
       .catch((error) => {
-        console.error("Failed to fetch movie data:", error);
+        console.error("Failed to fetch media details:", error);
         if (active) setHasError(true);
       });
 
     return () => {
       active = false;
     };
-  }, [id, retryCount]);
+  }, [activeType, id, retryCount]);
 
   useEffect(() => {
-    if (!user || !id) return;
+    if (!user) return;
     let active = true;
 
     const fetchLists = async () => {
@@ -115,15 +121,15 @@ const MovieDetails = () => {
 
         if (response.ok) {
           const data = await response.json();
-          const movieId = parseInt(id, 10);
-          setInWatchlist(data.toWatch?.some((m) => m.id === movieId) || false);
-          setInWatched(data.watched?.some((m) => m.id === movieId) || false);
-          setInFavorites(data.favourites?.some((m) => m.id === movieId) || false);
+          setPlaylists(Array.isArray(data.playlists) ? data.playlists : []);
+          if (typeof data.maxPlaylists === "number") {
+            setMaxPlaylists(data.maxPlaylists);
+          }
         } else if (response.status === 401) {
           logout();
         }
       } catch (e) {
-        console.error("Failed to fetch lists", e);
+        console.error("Failed to fetch playlists", e);
       }
     };
 
@@ -131,9 +137,10 @@ const MovieDetails = () => {
     return () => {
       active = false;
     };
-  }, [id, user, logout]);
+  }, [user, logout]);
 
-  const isLoadingCurrentMovie = !movie || String(movie.id) !== String(id);
+  const isLoadingCurrentMovie =
+    !movie || String(movie.id) !== String(id) || movie.media_type !== activeType;
 
   useGSAP(
     () => {
@@ -151,57 +158,77 @@ const MovieDetails = () => {
     { scope: pageRef, dependencies: [id, isLoadingCurrentMovie, hasError, reduceMotion] }
   );
 
-  const toggleList = async (listType, label, currentState, setState) => {
+  const buildMediaPayload = () => ({
+    id: movie.id,
+    media_type: activeType,
+    uid: `${activeType}:${movie.id}`,
+    title: movie.title,
+    poster_path: movie.poster_path,
+    vote_average: movie.vote_average,
+    overview: movie.overview,
+    release_date: movie.release_date,
+  });
+
+  const handleOpenPlaylistModal = () => {
     if (!user) {
-      toast.error("Sign in to save movies to your personal lists.");
+      toast.error("Sign in to save titles to custom playlists.");
+      return;
+    }
+    setShowPlaylistModal(true);
+  };
+
+  const handleTogglePlaylistItem = async (playlistId) => {
+    if (busyPlaylistId) return;
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      setShowPlaylistModal(false);
       return;
     }
 
-    const nextState = !currentState;
-    setState(nextState);
-
+    setBusyPlaylistId(playlistId);
     try {
-      const token = localStorage.getItem("token");
-      if (!token || token === "null") {
-        logout();
-        setState(currentState);
-        return;
-      }
-
-      const moviePayload = {
-        id: movie.id,
-        title: movie.title,
-        poster_path: movie.poster_path,
-        vote_average: movie.vote_average,
-        overview: movie.overview,
-        release_date: movie.release_date,
-      };
-
-      const response = await fetch(`${API_URL}/api/movies/${listType}`, {
+      const response = await fetch(`${API_URL}/api/playlists/${playlistId}/items`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(moviePayload),
+        body: JSON.stringify(buildMediaPayload()),
       });
 
+      const data = await response.json().catch(() => null);
       if (!response.ok) {
-        setState(currentState);
-        if (response.status === 401) logout();
-        else toast.error("Could not update your list.");
+        if (response.status === 401) {
+          logout();
+          setShowPlaylistModal(false);
+        } else {
+          toast.error(data?.error || "Could not update playlist.");
+        }
         return;
       }
 
-      toast.success(
-        nextState ? `Added to ${label}` : `Removed from ${label}`
-      );
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      toast.success(data?.message || "Playlist updated.");
     } catch (e) {
       console.error(e);
-      setState(currentState);
-      toast.error("Network error while updating your list.");
+      toast.error("Network error while updating playlist.");
+    } finally {
+      setBusyPlaylistId(null);
     }
   };
+
+  const savedPlaylistCount = playlists.filter(
+    (pl) =>
+      Array.isArray(pl.items) &&
+      pl.items.some(
+        (item) =>
+          String(item.id) === String(id) &&
+          (item.media_type === "tv" ? "tv" : "movie") === activeType
+      )
+  ).length;
 
   if (hasError) {
     return (
@@ -245,9 +272,16 @@ const MovieDetails = () => {
 
   const runtimeHours = movie.runtime ? Math.floor(movie.runtime / 60) : 0;
   const runtimeMins = movie.runtime ? movie.runtime % 60 : 0;
-  const formattedRuntime = movie.runtime
-    ? `${runtimeHours > 0 ? `${runtimeHours}h ` : ""}${runtimeMins}m`
-    : "TBA";
+  const formattedDuration =
+    activeType === "tv"
+      ? movie.number_of_seasons
+        ? `${movie.number_of_seasons}S${
+            movie.number_of_episodes ? ` · ${movie.number_of_episodes} Ep` : ""
+          }`
+        : "Series"
+      : movie.runtime
+      ? `${runtimeHours > 0 ? `${runtimeHours}h ` : ""}${runtimeMins}m`
+      : "TBA";
 
   return (
     <div ref={pageRef} className="min-h-[100dvh] text-white">
@@ -255,7 +289,7 @@ const MovieDetails = () => {
         title={movie.title}
         description={
           movie.overview?.slice(0, 155) ||
-          `Watch ${movie.title} details, trailer, cast and similar movies.`
+          `Watch ${movie.title} details, trailer, cast and similar titles on onVYBE.`
         }
         image={
           movie.poster_path
@@ -297,7 +331,7 @@ const MovieDetails = () => {
                     <Film className="size-10" />
                   </div>
                 )}
-                <div className="absolute inset-0 rounded-2xl border border-white/20 pointer-events-none" />
+                <div className="absolute inset-0 rounded-2xl border border-white/10 pointer-events-none" />
               </div>
             </CardContent>
             <CardHeader className="text-center p-4 pb-2 gap-1.5">
@@ -314,11 +348,16 @@ const MovieDetails = () => {
           {/* Details Glass Panel */}
           <div className="detail-animate flex-1 w-full glass-strong glass-sheen rounded-3xl p-6 sm:p-10 flex flex-col justify-between gap-8">
             <div>
-              {movie.tagline && (
-                <p className="text-xs font-mono-num uppercase tracking-[0.2em] text-secondary mb-2.5">
-                  {movie.tagline}
-                </p>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5 mb-2.5">
+                <span className="px-2.5 py-0.5 rounded-full glass-pill font-mono-num text-[11px] uppercase tracking-wider text-secondary">
+                  {activeType === "tv" ? "TV Series" : "Movie"}
+                </span>
+                {movie.tagline && (
+                  <p className="text-xs font-mono-num uppercase tracking-[0.2em] text-slate-300">
+                    {movie.tagline}
+                  </p>
+                )}
+              </div>
 
               <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-white mb-4">
                 {movie.title}
@@ -345,13 +384,13 @@ const MovieDetails = () => {
             </div>
 
             {/* Metadata Grid */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-              <div className="glass-pill rounded-2xl p-4 flex flex-col gap-1">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="glass-pill rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1 min-w-0">
                 <span className="text-[11px] font-mono-num uppercase tracking-wider text-slate-400">
                   Release
                 </span>
-                <span className="text-sm font-semibold text-white flex items-center gap-2 font-mono-num">
-                  <Calendar className="size-4 text-secondary shrink-0" />
+                <span className="text-xs xl:text-sm font-semibold text-white flex items-center gap-1.5 font-mono-num whitespace-nowrap">
+                  <Calendar className="size-3.5 xl:size-4 text-secondary shrink-0" />
                   {movie.release_date
                     ? new Date(movie.release_date).toLocaleDateString("en-GB", {
                         day: "2-digit",
@@ -362,32 +401,32 @@ const MovieDetails = () => {
                 </span>
               </div>
 
-              <div className="glass-pill rounded-2xl p-4 flex flex-col gap-1">
+              <div className="glass-pill rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1 min-w-0">
                 <span className="text-[11px] font-mono-num uppercase tracking-wider text-slate-400">
-                  Runtime
+                  {activeType === "tv" ? "Seasons" : "Runtime"}
                 </span>
-                <span className="text-sm font-semibold text-white flex items-center gap-2 font-mono-num">
-                  <Clock className="size-4 text-secondary shrink-0" />
-                  {formattedRuntime}
+                <span className="text-xs xl:text-sm font-semibold text-white flex items-center gap-1.5 font-mono-num whitespace-nowrap">
+                  <Clock className="size-3.5 xl:size-4 text-secondary shrink-0" />
+                  {formattedDuration}
                 </span>
               </div>
 
-              <div className="glass-pill rounded-2xl p-4 flex flex-col gap-1">
+              <div className="glass-pill rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1 min-w-0">
                 <span className="text-[11px] font-mono-num uppercase tracking-wider text-slate-400">
                   Score
                 </span>
-                <span className="text-sm font-semibold text-white flex items-center gap-2 font-mono-num">
-                  <Star className="size-4 text-amber-400 fill-amber-400 shrink-0" />
+                <span className="text-xs xl:text-sm font-semibold text-white flex items-center gap-1.5 font-mono-num whitespace-nowrap">
+                  <Star className="size-3.5 xl:size-4 text-amber-400 fill-amber-400 shrink-0" />
                   {movie.vote_average ? movie.vote_average.toFixed(1) : "NR"}
                 </span>
               </div>
 
-              <div className="glass-pill rounded-2xl p-4 flex flex-col gap-1">
+              <div className="glass-pill rounded-2xl p-3.5 sm:p-4 flex flex-col gap-1 min-w-0">
                 <span className="text-[11px] font-mono-num uppercase tracking-wider text-slate-400">
                   Language
                 </span>
-                <span className="text-sm font-semibold text-white flex items-center gap-2 uppercase font-mono-num">
-                  <Globe className="size-4 text-secondary shrink-0" />
+                <span className="text-xs xl:text-sm font-semibold text-white flex items-center gap-1.5 uppercase font-mono-num whitespace-nowrap">
+                  <Globe className="size-3.5 xl:size-4 text-secondary shrink-0" />
                   {movie.original_language || "EN"}
                 </span>
               </div>
@@ -395,59 +434,31 @@ const MovieDetails = () => {
 
             {/* Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-white/10">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <motion.button
-                  type="button"
-                  whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-                  onClick={() =>
-                    toggleList("toWatch", "Watchlist", inWatchlist, setInWatchlist)
-                  }
-                  className={`pressable inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
-                    inWatchlist
-                      ? "bg-secondary/20 border border-secondary/50 text-secondary"
-                      : "glass-pill text-slate-200 hover:text-white"
-                  }`}
-                >
-                  <Bookmark
-                    className={`size-4 ${inWatchlist ? "fill-secondary" : ""}`}
-                  />
-                  <span>Watchlist</span>
-                </motion.button>
-
-                <motion.button
-                  type="button"
-                  whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-                  onClick={() =>
-                    toggleList("watched", "Watched", inWatched, setInWatched)
-                  }
-                  className={`pressable inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
-                    inWatched
-                      ? "bg-emerald-500/20 border border-emerald-400/50 text-emerald-300"
-                      : "glass-pill text-slate-200 hover:text-white"
-                  }`}
-                >
-                  <CheckCircle2 className="size-4" />
-                  <span>Watched</span>
-                </motion.button>
-
-                <motion.button
-                  type="button"
-                  whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-                  onClick={() =>
-                    toggleList("favourites", "Favourites", inFavorites, setInFavorites)
-                  }
-                  className={`pressable inline-flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
-                    inFavorites
-                      ? "bg-rose-500/20 border border-rose-400/50 text-rose-300"
-                      : "glass-pill text-slate-200 hover:text-white"
-                  }`}
-                >
-                  <Heart
-                    className={`size-4 ${inFavorites ? "fill-rose-400" : ""}`}
-                  />
-                  <span>Favourite</span>
-                </motion.button>
-              </div>
+              <motion.button
+                type="button"
+                whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+                onClick={handleOpenPlaylistModal}
+                className={`pressable inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-full text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
+                  savedPlaylistCount > 0
+                    ? "bg-secondary/20 border border-secondary/50 text-secondary"
+                    : "glass-pill text-white hover:border-secondary/45"
+                }`}
+              >
+                {savedPlaylistCount > 0 ? (
+                  <>
+                    <ListChecks className="size-4" />
+                    <span>
+                      In {savedPlaylistCount}{" "}
+                      {savedPlaylistCount === 1 ? "Playlist" : "Playlists"}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <ListPlus className="size-4 text-secondary" />
+                    <span>Add to Playlist</span>
+                  </>
+                )}
+              </motion.button>
 
               {trailer && (
                 <button
@@ -463,6 +474,17 @@ const MovieDetails = () => {
           </div>
         </div>
       </div>
+
+      {/* Full-Background Blurred Playlist Picker Modal */}
+      <PlaylistPickerModal
+        isOpen={showPlaylistModal}
+        onClose={() => setShowPlaylistModal(false)}
+        mediaItem={movie}
+        playlists={playlists}
+        maxPlaylists={maxPlaylists}
+        onToggleItem={handleTogglePlaylistItem}
+        busyPlaylistId={busyPlaylistId}
+      />
 
       {/* Shared Glass Trailer Modal */}
       <TrailerModal
@@ -546,17 +568,19 @@ const MovieDetails = () => {
             </span>
             <div>
               <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight">
-                Similar Movies
+                {activeType === "tv" ? "Similar Series" : "Similar Movies"}
               </h2>
               <p className="text-xs sm:text-sm text-slate-400">
-                Films with matching tone and themes
+                {activeType === "tv"
+                  ? "Shows with matching tone and themes"
+                  : "Films with matching tone and themes"}
               </p>
             </div>
           </div>
 
           <div className="flex gap-5 overflow-x-auto py-3 px-1 scrollbar-hide snap-x snap-mandatory">
             {similarMovies.map((item) => (
-              <div key={item.id} className="snap-start shrink-0">
+              <div key={item.uid || `${activeType}-${item.id}`} className="snap-start shrink-0">
                 <MovieCard movie={item} />
               </div>
             ))}

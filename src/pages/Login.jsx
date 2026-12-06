@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { User, Lock, Eye, EyeOff, Loader2, Film, ArrowRight } from "lucide-react";
+import { User, Lock, Eye, EyeOff, Loader2, ArrowRight } from "lucide-react";
 import { motion } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { API_URL } from "../config";
 import SEO from "../components/SEO";
+import OnVybeLogo from "../components/OnVybeLogo";
 
 const Login = () => {
   const [username, setUsername] = useState("");
@@ -61,7 +62,7 @@ const Login = () => {
     <div className="min-h-[100dvh] pt-28 pb-16 px-4 flex items-center justify-center">
       <SEO
         title="Sign In"
-        description="Sign in to your CineFy account to access your watchlist and favourites."
+        description="Sign in to your onVYBE account to access your custom playlists."
       />
 
       <motion.div
@@ -71,14 +72,12 @@ const Login = () => {
         className="w-full max-w-md glass-strong glass-sheen rounded-3xl p-7 sm:p-9"
       >
         <div className="flex flex-col items-center text-center mb-8">
-          <span className="size-12 rounded-2xl glass-pill flex items-center justify-center text-secondary mb-4">
-            <Film className="size-5" />
-          </span>
+          <OnVybeLogo size={46} showWordmark={false} className="mb-4" />
           <h1 className="font-display text-3xl font-bold tracking-tight text-white mb-1.5">
             Welcome Back
           </h1>
           <p className="text-sm text-slate-400">
-            Sign in to sync your watchlist and favourites
+            Sign in to access your custom playlists
           </p>
         </div>
 
@@ -175,7 +174,7 @@ const Login = () => {
         )}
 
         <p className="text-center text-slate-400 mt-6 text-sm">
-          New to CineFy?{" "}
+          New to onVYBE?{" "}
           <Link
             to="/register"
             className="text-secondary font-semibold hover:underline"

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { MotionConfig } from "framer-motion";
 import { Toaster } from "sonner";
 import Navbar from "./components/Navbar";
@@ -6,12 +6,19 @@ import AppRoutes from "./routes/AppRoutes";
 import BlinkingDots from "./components/BlinkingDots";
 import LiquidGlassFilter from "./components/LiquidGlassFilter";
 import { useThemeStore } from "./store/themeStore";
+import { detectHardwareTier, initDisplaySync } from "./lib/displayRefresh";
 
 const App = () => {
   const initTheme = useThemeStore((state) => state.initTheme);
+  const [displayProfile, setDisplayProfile] = useState(() => ({
+    refreshRate: 60,
+    hardwareTier: detectHardwareTier(),
+  }));
 
   useEffect(() => {
     initTheme();
+    const stopDisplaySync = initDisplaySync(setDisplayProfile);
+    return stopDisplaySync;
   }, [initTheme]);
 
   return (
@@ -30,7 +37,11 @@ const App = () => {
           },
         }}
       />
-      <BlinkingDots dotSize={1.6} dotCount={90} />
+      <BlinkingDots
+        dotSize={1.6}
+        dotCount={90}
+        hardwareTier={displayProfile.hardwareTier}
+      />
       <div className="relative z-10 min-h-[100dvh] flex flex-col">
         <Navbar />
         <main className="flex-1">

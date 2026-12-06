@@ -4,7 +4,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { useReducedMotion } from "framer-motion";
 import { ChevronLeft, ChevronRight, RotateCw } from "lucide-react";
-import { tmdb } from "../services/tmdb";
+import { tmdb, normalizeMediaItem } from "../services/tmdb";
 import MovieCard from "./MovieCard";
 
 gsap.registerPlugin(ScrollTrigger, useGSAP);
@@ -23,7 +23,7 @@ const RowSkeleton = () => (
   </section>
 );
 
-const RowSection = ({ icon, title, subtitle, fetchUrl }) => {
+const RowSection = ({ icon, title, subtitle, fetchUrl, mediaType = "movie" }) => {
   const [movies, setMovies] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -45,11 +45,14 @@ const RowSection = ({ icon, title, subtitle, fetchUrl }) => {
       .get(fetchUrl)
       .then((res) => {
         if (!active) return;
-        setMovies([...(res.data?.results || [])]);
+        const normalized = (res.data?.results || []).map((item) =>
+          normalizeMediaItem(item, mediaType)
+        );
+        setMovies(normalized);
         setHasError(false);
       })
       .catch((error) => {
-        console.error("Failed to fetch movies for row:", error);
+        console.error("Failed to fetch collection for row:", error);
         if (active) setHasError(true);
       })
       .finally(() => {
@@ -59,7 +62,7 @@ const RowSection = ({ icon, title, subtitle, fetchUrl }) => {
     return () => {
       active = false;
     };
-  }, [fetchUrl, retryCount]);
+  }, [fetchUrl, mediaType, retryCount]);
 
   useGSAP(
     () => {
@@ -171,7 +174,7 @@ const RowSection = ({ icon, title, subtitle, fetchUrl }) => {
           className="flex gap-5 overflow-x-auto py-3 px-1 scrollbar-hide snap-x snap-mandatory"
         >
           {movies.map((movie) => (
-            <div key={movie.id} className="row-card-item snap-start shrink-0">
+            <div key={movie.uid || `${movie.media_type || mediaType}-${movie.id}`} className="row-card-item snap-start shrink-0">
               <MovieCard movie={movie} />
             </div>
           ))}

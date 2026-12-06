@@ -55,7 +55,7 @@ const LiquidGlassFilter = () => {
     >
       <defs>
         <filter
-          id="cinefy-card-glass"
+          id="onvybe-card-glass"
           x="0%"
           y="0%"
           width="100%"

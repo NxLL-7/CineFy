@@ -14,18 +14,25 @@ const MovieCard = ({ movie, compact = false }) => {
   const mouseX = useMotionValue(0.5);
   const mouseY = useMotionValue(0.5);
 
-  const smoothX = useSpring(mouseX, { stiffness: 180, damping: 24 });
-  const smoothY = useSpring(mouseY, { stiffness: 180, damping: 24 });
+  const smoothX = useSpring(mouseX, { stiffness: 240, damping: 26, mass: 0.55 });
+  const smoothY = useSpring(mouseY, { stiffness: 240, damping: 26, mass: 0.55 });
 
   const rotateX = useTransform(smoothY, [0, 1], [6, -6]);
   const rotateY = useTransform(smoothX, [0, 1], [-6, 6]);
   const glareBackground = useTransform(
     [smoothX, smoothY],
     ([x, y]) =>
-      `radial-gradient(circle at ${x * 100}% ${y * 100}%, rgba(255,255,255,0.22), transparent 55%)`
+      `radial-gradient(circle at ${x * 100}% ${y * 100}%, rgba(var(--color-accent-rgb), 0.14), transparent 55%)`
   );
 
   if (!movie || !movie.id) return null;
+
+  const mediaType =
+    movie.media_type === "tv" || (!movie.title && Boolean(movie.name))
+      ? "tv"
+      : "movie";
+  const displayTitle = movie.title || movie.name || "Untitled";
+  const displayDate = movie.release_date || movie.first_air_date || "";
 
   const posterSrc = movie.poster_path
     ? `https://image.tmdb.org/t/p/w500${movie.poster_path}`
@@ -36,10 +43,11 @@ const MovieCard = ({ movie, compact = false }) => {
       ? movie.vote_average.toFixed(1)
       : "NR";
 
-  const year = movie.release_date ? movie.release_date.slice(0, 4) : null;
+  const year = displayDate ? displayDate.slice(0, 4) : null;
 
   const handleMouseMove = (e) => {
     if (reduceMotion) return;
+    if (e.pointerType && e.pointerType !== "mouse") return;
     const rect = e.currentTarget.getBoundingClientRect();
     mouseX.set((e.clientX - rect.left) / rect.width);
     mouseY.set((e.clientY - rect.top) / rect.height);
@@ -67,20 +75,20 @@ const MovieCard = ({ movie, compact = false }) => {
       }
       className={
         compact
-          ? "group relative w-full"
-          : "group relative w-[180px] sm:w-[205px] lg:w-[228px] shrink-0 hover:z-30"
+          ? "group relative w-full hover:will-change-transform"
+          : "group relative w-[180px] sm:w-[205px] lg:w-[228px] shrink-0 hover:z-30 hover:will-change-transform"
       }
     >
       <Link
-        to={`/movie/${movie.id}`}
+        to={`/${mediaType}/${movie.id}`}
         className="block rounded-2xl focus-visible:outline-2 focus-visible:outline-secondary"
       >
-        <div className="glass-click-card pressable rounded-2xl p-1.5 group-hover:border-white/40 group-hover:shadow-[0_24px_48px_-12px_rgba(var(--color-accent-rgb),0.28)]">
+        <div className="glass-click-card pressable rounded-2xl p-1.5 group-hover:border-secondary/45 group-hover:shadow-[0_24px_48px_-12px_rgba(var(--color-accent-rgb),0.28)]">
           <div className="relative aspect-[2/3] rounded-xl overflow-hidden bg-slate-900">
             {posterSrc ? (
               <img
                 src={posterSrc}
-                alt={movie.title || "Movie poster"}
+                alt={`${displayTitle} poster`}
                 loading="lazy"
                 decoding="async"
                 className="w-full h-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.23,1,0.32,1)] group-hover:scale-105"
@@ -88,7 +96,7 @@ const MovieCard = ({ movie, compact = false }) => {
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center gap-2 text-slate-500 bg-slate-900/90 p-4 text-center">
                 <Film className="size-8 opacity-50" />
-                <span className="text-xs font-medium">{movie.title}</span>
+                <span className="text-xs font-medium">{displayTitle}</span>
               </div>
             )}
 
@@ -100,6 +108,13 @@ const MovieCard = ({ movie, compact = false }) => {
               />
             )}
 
+            {/* TV Series Pill */}
+            {mediaType === "tv" && (
+              <div className="absolute top-2.5 left-2.5 z-20 px-2 py-0.5 rounded-full glass-pill text-[10px] font-mono-num uppercase tracking-wider font-semibold text-secondary">
+                TV
+              </div>
+            )}
+
             {/* Rating Pill */}
             <div className="absolute top-2.5 right-2.5 z-20 flex items-center gap-1 px-2.5 py-1 rounded-full glass-pill text-xs font-mono-num font-semibold text-white">
               <Star className="size-3 text-amber-400 fill-amber-400" />
@@ -109,11 +124,11 @@ const MovieCard = ({ movie, compact = false }) => {
             {/* Bottom Frosted Caption Scrim */}
             <div className="absolute inset-x-0 bottom-0 z-20 p-3 pt-12 bg-gradient-to-t from-[#05070b] via-[#05070b]/85 to-transparent flex flex-col gap-1">
               <h3
-                className={`font-display font-semibold text-white leading-snug line-clamp-1 ${
+                className={`font-display font-semibold tracking-tight text-white leading-snug line-clamp-1 ${
                   compact ? "text-sm" : "text-base"
                 }`}
               >
-                {movie.title}
+                {displayTitle}
               </h3>
 
               {compact ? (

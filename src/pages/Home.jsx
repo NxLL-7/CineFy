@@ -4,7 +4,15 @@ import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { useReducedMotion } from "framer-motion";
-import { Flame, Award, Globe, CalendarClock, ArrowUpRight } from "lucide-react";
+import {
+  Flame,
+  Tv,
+  Award,
+  Globe,
+  Radio,
+  Sparkles,
+  ArrowUpRight,
+} from "lucide-react";
 import Hero from "../components/Hero";
 import RowSection from "../components/RowSection";
 import SEO from "../components/SEO";
@@ -52,7 +60,7 @@ const Home = () => {
     <div className="min-h-[100dvh] text-white">
       <SEO
         title="Home"
-        description="Discover trending and top-rated movies. Browse curated collections, watch trailers, and build your personal watchlist on CineFy."
+        description="Discover trending and top-rated movies and TV series. Browse curated collections, watch trailers, and save titles to your custom playlists on onVYBE."
       />
 
       <Hero />
@@ -65,11 +73,11 @@ const Home = () => {
       >
         <div className="glass rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="shrink-0">
-            <h2 className="font-display text-lg font-semibold text-white">
+            <h2 className="font-display text-lg font-semibold text-white tracking-tight">
               Explore Genres
             </h2>
-            <p className="text-xs text-slate-400">
-              Jump directly into curated film categories
+            <p className="text-xs text-slate-400 mt-0.5">
+              Jump directly into curated movie &amp; series categories
             </p>
           </div>
 
@@ -88,34 +96,54 @@ const Home = () => {
         </div>
       </section>
 
-      {/* Curated Collections */}
+      {/* Curated Movie & TV Series Collections */}
       <div className="relative z-10 py-4">
         <RowSection
           icon={<Flame className="size-5" />}
           title="Trending Movies"
           subtitle="What film lovers are watching right now"
           fetchUrl={endpoints.trending}
+          mediaType="movie"
+        />
+
+        <RowSection
+          icon={<Tv className="size-5" />}
+          title="Trending TV Series"
+          subtitle="Binge-worthy shows climbing the charts this week"
+          fetchUrl={endpoints.trendingSeries}
+          mediaType="tv"
         />
 
         <RowSection
           icon={<Award className="size-5" />}
-          title="Top Rated"
+          title="Top Rated Movies"
           subtitle="Critically acclaimed cinema across decades"
           fetchUrl={endpoints.topRated}
+          mediaType="movie"
+        />
+
+        <RowSection
+          icon={<Sparkles className="size-5" />}
+          title="Top Rated Series"
+          subtitle="Highest-rated television series of all time"
+          fetchUrl={endpoints.topRatedSeries}
+          mediaType="tv"
         />
 
         <RowSection
           icon={<Globe className="size-5" />}
           title="Popular Worldwide"
-          subtitle="Box-office standouts and audience favorites"
+          subtitle="Box-office standouts and global hits"
           fetchUrl={endpoints.popular}
+          mediaType="movie"
         />
 
         <RowSection
-          icon={<CalendarClock className="size-5" />}
-          title="Coming Soon"
-          subtitle="Upcoming theatrical and streaming releases"
-          fetchUrl={endpoints.upcoming}
+          icon={<Radio className="size-5" />}
+          title="On The Air Series"
+          subtitle="Currently airing shows and new seasons"
+          fetchUrl={endpoints.onTheAirSeries}
+          mediaType="tv"
         />
       </div>
     </div>

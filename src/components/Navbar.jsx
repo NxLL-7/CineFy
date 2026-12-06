@@ -4,15 +4,15 @@ import {
   Search,
   Menu,
   X,
-  Film,
-  User,
   LogOut,
   Compass,
   ChevronDown,
+  User,
 } from "lucide-react";
 import { motion, AnimatePresence, useScroll, useMotionValueEvent } from "framer-motion";
 import { useAuth } from "../context/AuthContext";
 import { tmdb, endpoints } from "../services/tmdb";
+import OnVybeLogo from "./OnVybeLogo";
 
 const FALLBACK_GENRES = [
   { id: 28, name: "Action" },
@@ -38,11 +38,15 @@ const Navbar = () => {
   const [isScrolled, setIsScrolled] = useState(false);
 
   const genresRef = useRef(null);
+  const searchInputRef = useRef(null);
   const navigate = useNavigate();
   const location = useLocation();
   const routeKey = `${location.pathname}${location.search}`;
   const menuOpen = openMenuRoute === routeKey;
   const genresOpen = openGenresRoute === routeKey;
+
+  const isCategoryActive = location.pathname.startsWith("/category/");
+
   const setMenuOpen = (next) => {
     setOpenMenuRoute((prev) => {
       const resolved = typeof next === "function" ? next(prev === routeKey) : next;
@@ -55,6 +59,7 @@ const Navbar = () => {
       return resolved ? routeKey : null;
     });
   };
+
   const { scrollY } = useScroll();
 
   useMotionValueEvent(scrollY, "change", (latest) => {
@@ -63,6 +68,7 @@ const Navbar = () => {
   });
 
   useEffect(() => {
+    if (!user) return undefined;
     let active = true;
     tmdb
       .get(endpoints.genres)
@@ -77,6 +83,26 @@ const Navbar = () => {
     return () => {
       active = false;
     };
+  }, [user]);
+
+  // Keyboard shortcut: "/" focuses search bar, "Escape" blurs it
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      const tag = document.activeElement?.tagName;
+      const isTyping =
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        document.activeElement?.isContentEditable;
+
+      if (e.key === "/" && !isTyping && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (searchInputRef.current && searchInputRef.current.offsetParent !== null) {
+          e.preventDefault();
+          searchInputRef.current.focus();
+        }
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   // Close genres popover on outside click or Escape
@@ -103,6 +129,7 @@ const Navbar = () => {
     if (query.trim()) {
       navigate(`/search?q=${encodeURIComponent(query.trim())}`);
       setMenuOpen(false);
+      searchInputRef.current?.blur();
     }
   };
 
@@ -119,7 +146,7 @@ const Navbar = () => {
       >
         <defs>
           <filter
-            id="cinefy-liquid-refract"
+            id="onvybe-liquid-refract"
             x="-10%"
             y="-10%"
             width="120%"
@@ -150,174 +177,198 @@ const Navbar = () => {
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 h-16 bg-gradient-to-b from-[#05070b]/45 to-transparent"
       />
+
       <div className="max-w-7xl mx-auto px-4 md:px-8 relative">
         <div className="navbar-glass-wrap">
           <div className="navbar-glass-shadow" aria-hidden="true" />
           <nav
             aria-label="Main navigation"
-            className={`navbar-liquid-glass flex items-center justify-between gap-3 px-4 md:px-5 h-13 ${
+            className={`navbar-liquid-glass flex items-center justify-between gap-3 px-3.5 md:px-5 h-13 ${
               isScrolled ? "navbar-liquid-glass--scrolled" : ""
             }`}
           >
-          {/* Brand Logo */}
-          <Link
-            to="/"
-            className="flex items-center gap-2 group shrink-0 focus-visible:outline-2 focus-visible:outline-secondary rounded-full pr-1"
-          >
-            <span className="size-8 rounded-full bg-white/[0.04] border border-white/10 flex items-center justify-center text-secondary">
-              <Film className="size-3.5" strokeWidth={2} />
-            </span>
-            <span className="font-display text-base md:text-lg font-bold tracking-tight text-white">
-              Cine<span className="text-secondary">Fy</span>
-            </span>
-          </Link>
-
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex items-center gap-2.5 flex-1 justify-end">
-            {/* Genres Popover Trigger */}
-            <div className="relative" ref={genresRef}>
-              <button
-                type="button"
-                onClick={() => setGenresOpen((prev) => !prev)}
-                aria-expanded={genresOpen}
-                aria-haspopup="true"
-                className={`pressable flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium cursor-pointer transition-colors ${
-                  genresOpen
-                    ? "bg-white/10 text-white border border-white/15"
-                    : "text-slate-300 hover:text-white hover:bg-white/[0.06] border border-transparent"
-                }`}
-              >
-                <Compass className="size-3.5 text-secondary" strokeWidth={1.8} />
-                <span>Genres</span>
-                <ChevronDown
-                  className={`size-3.5 transition-transform duration-200 ${
-                    genresOpen ? "rotate-180" : ""
-                  }`}
-                />
-              </button>
-
-              <AnimatePresence>
-                {genresOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, y: -6, scale: 0.96 }}
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    exit={{ opacity: 0, y: -6, scale: 0.96 }}
-                    transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
-                    style={{ transformOrigin: "top center" }}
-                    className="absolute -left-24 mt-4 w-[340px] glass-strong rounded-2xl p-4 shadow-2xl z-50"
-                  >
-                    <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-slate-400 px-2 mb-2.5">
-                      Browse by Genre
-                    </p>
-                    <div className="grid grid-cols-2 gap-1.5">
-                      {genres.map((genre) => (
-                        <Link
-                          key={genre.id}
-                          to={`/category/${genre.id}/${encodeURIComponent(genre.name)}`}
-                          onClick={() => setGenresOpen(false)}
-                          className="px-3 py-2 rounded-xl text-sm text-slate-200 hover:text-white hover:bg-white/10 transition-colors flex items-center justify-between group"
-                        >
-                          <span className="truncate">{genre.name}</span>
-                          <span className="size-1.5 rounded-full bg-secondary opacity-0 group-hover:opacity-100 transition-opacity" />
-                        </Link>
-                      ))}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
-
-            {/* Search Input */}
-            <form
-              onSubmit={handleSearch}
-              className="flex items-center bg-[#05070b]/60 border border-white/10 focus-within:border-secondary rounded-full px-3 py-1 w-48 lg:w-60 transition-[width,border-color] duration-300 focus-within:w-64 lg:focus-within:w-72 group"
+            {/* Left: Custom onVYBE Brand Logo */}
+            <Link
+              to="/"
+              aria-label="onVYBE Home"
+              className="flex items-center h-full shrink-0 focus-visible:outline-2 focus-visible:outline-secondary rounded-full pr-1"
             >
-              <Search className="size-3.5 text-slate-400 group-focus-within:text-secondary shrink-0 transition-colors" />
-              <input
-                type="text"
-                aria-label="Search movies"
-                placeholder="Search titles..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="bg-transparent outline-none flex-1 text-xs sm:text-sm text-white placeholder:text-slate-400 px-2 py-0.5"
-              />
-              {query && (
+              <OnVybeLogo size={32} wordmarkClassName="text-lg md:text-[20px]" />
+            </Link>
+
+            {/* Right Cluster: minimal for newcomers, full navigation when signed in */}
+            {user ? (
+              <>
+                <div className="hidden md:flex items-center gap-2.5 flex-1 justify-end">
+                  {/* Genres Popover Trigger */}
+                  <div className="relative" ref={genresRef}>
+                    <button
+                      type="button"
+                      onClick={() => setGenresOpen((prev) => !prev)}
+                      aria-expanded={genresOpen}
+                      aria-haspopup="true"
+                      className={`pressable flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium cursor-pointer transition-colors border ${
+                        genresOpen || isCategoryActive
+                          ? "bg-[#05080e]/75 text-white border-secondary/35 shadow-[0_0_18px_rgba(var(--color-accent-rgb),0.15)]"
+                          : "text-slate-300 hover:text-white hover:bg-black/40 border-transparent"
+                      }`}
+                    >
+                      <Compass
+                        className={`size-3.5 ${
+                          genresOpen || isCategoryActive ? "text-secondary" : "text-slate-400"
+                        }`}
+                        strokeWidth={1.8}
+                      />
+                      <span>Genres</span>
+                      <ChevronDown
+                        className={`size-3.5 transition-transform duration-200 ${
+                          genresOpen ? "rotate-180" : ""
+                        }`}
+                      />
+                    </button>
+
+                    <AnimatePresence>
+                      {genresOpen && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6, scale: 0.96 }}
+                          animate={{ opacity: 1, y: 0, scale: 1 }}
+                          exit={{ opacity: 0, y: -6, scale: 0.96 }}
+                          transition={{ duration: 0.18, ease: [0.23, 1, 0.32, 1] }}
+                          style={{ transformOrigin: "top center" }}
+                          className="absolute -left-24 mt-4 w-[340px] glass-strong !bg-[#05080e]/90 rounded-2xl p-4 shadow-2xl z-50"
+                        >
+                          <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-slate-400 px-2 mb-2.5">
+                            Browse by Genre
+                          </p>
+                          <div className="grid grid-cols-2 gap-1.5">
+                            {genres.map((genre) => {
+                              const isCurrent = location.pathname.startsWith(
+                                `/category/${genre.id}/`
+                              );
+                              return (
+                                <Link
+                                  key={genre.id}
+                                  to={`/category/${genre.id}/${encodeURIComponent(genre.name)}`}
+                                  onClick={() => setGenresOpen(false)}
+                                  className={`px-3 py-2 rounded-xl text-sm transition-colors flex items-center justify-between group ${
+                                    isCurrent
+                                      ? "bg-secondary/15 text-secondary font-semibold"
+                                      : "text-slate-200 hover:text-white hover:bg-white/[0.06]"
+                                  }`}
+                                >
+                                  <span className="truncate">{genre.name}</span>
+                                  <span
+                                    className={`size-1.5 rounded-full bg-secondary transition-opacity ${
+                                      isCurrent ? "opacity-100" : "opacity-0 group-hover:opacity-100"
+                                    }`}
+                                  />
+                                </Link>
+                              );
+                            })}
+                          </div>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {/* Search Input */}
+                  <form
+                    onSubmit={handleSearch}
+                    className="flex items-center bg-[#05070b]/65 border border-white/10 focus-within:border-secondary rounded-full px-3 py-1 w-44 lg:w-56 transition-[width,border-color] duration-300 focus-within:w-60 lg:focus-within:w-68 group"
+                  >
+                    <Search className="size-3.5 text-slate-400 group-focus-within:text-secondary shrink-0 transition-colors" />
+                    <input
+                      ref={searchInputRef}
+                      type="text"
+                      aria-label="Search movies and series"
+                      placeholder="Search titles..."
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") e.currentTarget.blur();
+                      }}
+                      className="bg-transparent outline-none flex-1 min-w-0 text-xs sm:text-sm text-white placeholder:text-slate-400 px-2 py-0.5"
+                    />
+                    {query ? (
+                      <button
+                        type="button"
+                        onClick={() => setQuery("")}
+                        aria-label="Clear search"
+                        className="text-slate-400 hover:text-white p-0.5 rounded-full cursor-pointer shrink-0"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    ) : (
+                      <kbd className="hidden lg:inline-flex items-center justify-center px-1.5 py-0.5 text-[10px] font-mono-num text-slate-400 bg-white/[0.04] border border-white/10 rounded-md shrink-0 group-focus-within:opacity-0 transition-opacity">
+                        /
+                      </kbd>
+                    )}
+                  </form>
+
+                  <div className="h-5 w-px bg-white/10" aria-hidden="true" />
+
+                  <div className="flex items-center gap-1.5">
+                    <Link
+                      to="/profile"
+                      className="pressable flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#05080e]/60 border border-white/10 text-xs sm:text-sm font-medium text-white hover:border-secondary/40 transition-colors"
+                    >
+                      <User className="size-3.5 text-secondary" />
+                      <span className="hidden lg:inline max-w-[110px] truncate">
+                        {user.username}
+                      </span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={logout}
+                      aria-label="Sign out"
+                      title="Sign out"
+                      className="pressable size-8 rounded-full flex items-center justify-center text-slate-300 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                    >
+                      <LogOut className="size-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Mobile Menu Toggle */}
                 <button
                   type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear search"
-                  className="text-slate-400 hover:text-white p-0.5 rounded-full cursor-pointer"
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  aria-label={menuOpen ? "Close menu" : "Open menu"}
+                  aria-expanded={menuOpen}
+                  className="md:hidden pressable size-9 rounded-full bg-[#05080e]/60 border border-white/10 flex items-center justify-center text-white cursor-pointer"
                 >
-                  <X className="size-3.5" />
+                  {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
                 </button>
-              )}
-            </form>
-
-            {/* Auth Controls */}
-            <div className="flex items-center gap-1.5 pl-2 border-l border-white/10">
-              {user ? (
-                <>
-                  <Link
-                    to="/profile"
-                    className="pressable flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/[0.05] border border-white/10 text-xs sm:text-sm font-medium text-white hover:border-secondary/40 transition-colors"
-                  >
-                    <User className="size-3.5 text-secondary" />
-                    <span className="hidden lg:inline max-w-[110px] truncate">
-                      {user.username}
-                    </span>
-                  </Link>
-                  <button
-                    type="button"
-                    onClick={logout}
-                    aria-label="Sign out"
-                    title="Sign out"
-                    className="pressable size-8 rounded-full flex items-center justify-center text-slate-300 hover:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer"
-                  >
-                    <LogOut className="size-3.5" />
-                  </button>
-                </>
-              ) : (
-                <>
-                  <Link
-                    to="/login"
-                    className="pressable px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-slate-200 hover:text-white hover:bg-white/[0.06] transition-colors whitespace-nowrap"
-                  >
-                    Sign In
-                  </Link>
-                  <Link
-                    to="/register"
-                    className="pressable glass-primary-btn px-4 py-1.5 rounded-full bg-secondary hover:bg-(--color-accent-hover) text-slate-950 text-xs sm:text-sm font-semibold whitespace-nowrap"
-                  >
-                    Sign Up
-                  </Link>
-                </>
-              )}
-            </div>
-          </div>
-
-          {/* Mobile Menu Toggle */}
-          <button
-            type="button"
-            onClick={() => setMenuOpen((prev) => !prev)}
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            className="md:hidden pressable size-9 rounded-full bg-white/[0.05] border border-white/10 flex items-center justify-center text-white cursor-pointer"
-          >
-            {menuOpen ? <X className="size-4" /> : <Menu className="size-4" />}
-          </button>
-        </nav>
+              </>
+            ) : (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to="/login"
+                  className="pressable px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-slate-200 hover:text-white hover:bg-black/40 transition-colors whitespace-nowrap"
+                >
+                  Sign In
+                </Link>
+                <Link
+                  to="/register"
+                  className="pressable glass-primary-btn px-4 py-1.5 rounded-full bg-secondary hover:bg-(--color-accent-hover) text-slate-950 text-xs sm:text-sm font-semibold whitespace-nowrap"
+                >
+                  Sign Up
+                </Link>
+              </div>
+            )}
+          </nav>
         </div>
 
         {/* Mobile Drawer */}
         <AnimatePresence>
-          {menuOpen && (
+          {user && menuOpen && (
             <motion.div
               initial={{ opacity: 0, y: -10, scale: 0.97 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: -10, scale: 0.97 }}
               transition={{ duration: 0.22, ease: [0.23, 1, 0.32, 1] }}
               style={{ transformOrigin: "top center" }}
-              className="md:hidden mt-3 glass-strong rounded-3xl p-5 flex flex-col gap-5 shadow-2xl"
+              className="md:hidden mt-3 glass-strong !bg-[#05080e]/92 rounded-3xl p-5 flex flex-col gap-5 shadow-2xl"
             >
               <form
                 onSubmit={handleSearch}
@@ -326,8 +377,8 @@ const Navbar = () => {
                 <Search className="size-4 text-slate-400 shrink-0" />
                 <input
                   type="text"
-                  aria-label="Search movies"
-                  placeholder="Search movies..."
+                  aria-label="Search movies and series"
+                  placeholder="Search titles..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="bg-transparent outline-none flex-1 text-base text-white placeholder:text-slate-400 px-3"
@@ -366,7 +417,7 @@ const Navbar = () => {
                       onClick={() => setMenuOpen(false)}
                       className="pressable flex items-center gap-3 px-4 py-3.5 rounded-2xl glass-pill text-white font-semibold"
                     >
-                      <User className="size-5 text-secondary" />
+                      <User className="size-4 text-secondary" />
                       <span>{user.username}</span>
                     </Link>
                     <button
@@ -393,7 +444,7 @@ const Navbar = () => {
                     <Link
                       to="/register"
                       onClick={() => setMenuOpen(false)}
-                      className="pressable flex items-center justify-center py-3.5 rounded-2xl bg-secondary text-slate-950 font-semibold min-h-[48px]"
+                      className="pressable glass-primary-btn flex items-center justify-center py-3.5 rounded-2xl bg-secondary text-slate-950 font-semibold min-h-[48px]"
                     >
                       Sign Up
                     </Link>
