@@ -19,6 +19,10 @@ import {
   Share2,
   Film,
   Sparkles,
+  Award,
+  Globe,
+  Lock,
+  ExternalLink,
   User as UserIcon,
 } from "lucide-react";
 import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
@@ -69,7 +73,10 @@ const Profile = () => {
   const pageRef = useRef(null);
 
   const [playlists, setPlaylists] = useState([]);
+  const [topMovies, setTopMovies] = useState([]);
   const [maxPlaylists, setMaxPlaylists] = useState(6);
+  const [maxPlaylistItems, setMaxPlaylistItems] = useState(10);
+  const [maxTopMovies, setMaxTopMovies] = useState(3);
   const [selectedView, setSelectedView] = useState(
     () => localStorage.getItem("profileSelectedView") || "all"
   );
@@ -79,15 +86,18 @@ const Profile = () => {
 
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newPlaylistName, setNewPlaylistName] = useState("");
+  const [newPlaylistPublic, setNewPlaylistPublic] = useState(true);
   const [isCreating, setIsCreating] = useState(false);
 
   const [editingPlaylistId, setEditingPlaylistId] = useState(null);
   const [editingName, setEditingName] = useState("");
   const [isRenaming, setIsRenaming] = useState(false);
+  const [updatingVisibilityId, setUpdatingVisibilityId] = useState(null);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
   const [deletingPlaylistId, setDeletingPlaylistId] = useState(null);
   const [removingKey, setRemovingKey] = useState(null);
+  const [removingTopKey, setRemovingTopKey] = useState(null);
   const [copiedPlaylistId, setCopiedPlaylistId] = useState(null);
 
   useEffect(() => {
@@ -113,8 +123,15 @@ const Profile = () => {
         if (response.ok) {
           const result = await response.json();
           setPlaylists(Array.isArray(result.playlists) ? result.playlists : []);
+          setTopMovies(Array.isArray(result.topMovies) ? result.topMovies : []);
           if (typeof result.maxPlaylists === "number") {
             setMaxPlaylists(result.maxPlaylists);
+          }
+          if (typeof result.maxPlaylistItems === "number") {
+            setMaxPlaylistItems(result.maxPlaylistItems);
+          }
+          if (typeof result.maxTopMovies === "number") {
+            setMaxTopMovies(result.maxTopMovies);
           }
         } else if (response.status === 401) {
           logout();
@@ -206,7 +223,7 @@ const Profile = () => {
           "Content-Type": "application/json",
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ name: trimmed }),
+        body: JSON.stringify({ name: trimmed, isPublic: newPlaylistPublic }),
       });
 
       const data = await response.json().catch(() => null);
@@ -220,8 +237,11 @@ const Profile = () => {
         setPlaylists(data.playlists);
       }
       setNewPlaylistName("");
+      setNewPlaylistPublic(true);
       setShowCreateForm(false);
-      toast.success(`Created playlist "${trimmed}"`);
+      toast.success(
+        `Created ${newPlaylistPublic ? "public" : "private"} playlist "${trimmed}"`
+      );
     } catch (error) {
       console.error(error);
       toast.error("Network error while creating playlist.");
@@ -270,6 +290,99 @@ const Profile = () => {
       toast.error("Network error while renaming playlist.");
     } finally {
       setIsRenaming(false);
+    }
+  };
+
+  const handleToggleVisibility = async (playlist) => {
+    if (updatingVisibilityId) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    const nextPublic = playlist.isPublic === false;
+    setUpdatingVisibilityId(playlist._id);
+    try {
+      const response = await fetch(`${API_URL}/api/playlists/${playlist._id}`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ isPublic: nextPublic }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not update playlist visibility.");
+        return;
+      }
+
+      if (Array.isArray(data?.playlists)) {
+        setPlaylists(data.playlists);
+      }
+      toast.success(
+        `"${playlist.name}" is now ${nextPublic ? "Public" : "Private"}`
+      );
+    } catch (error) {
+      console.error(error);
+      toast.error("Network error while updating visibility.");
+    } finally {
+      setUpdatingVisibilityId(null);
+    }
+  };
+
+  const handleRemoveFromTop3 = async (e, movie) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    const itemUid = getMediaUid(movie);
+    if (removingTopKey === itemUid) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    const previousTop = topMovies;
+    const mediaType = movie.media_type === "tv" ? "tv" : "movie";
+    const displayTitle = movie.title || movie.name || "Untitled";
+
+    setRemovingTopKey(itemUid);
+    setTopMovies((prev) => prev.filter((item) => getMediaUid(item) !== itemUid));
+
+    try {
+      const response = await fetch(`${API_URL}/api/top-movies`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ id: movie.id, media_type: mediaType }),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        setTopMovies(previousTop);
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not update Top 3.");
+        return;
+      }
+
+      if (Array.isArray(data?.topMovies)) {
+        setTopMovies(data.topMovies);
+      }
+      toast.success(`Removed "${displayTitle}" from Top 3`);
+    } catch (error) {
+      console.error(error);
+      setTopMovies(previousTop);
+      toast.error("Network error while updating Top 3.");
+    } finally {
+      setRemovingTopKey(null);
     }
   };
 
@@ -380,6 +493,10 @@ const Profile = () => {
   };
 
   const handleSharePlaylist = async (playlist) => {
+    if (playlist.isPublic === false) {
+      toast.error("Private playlists cannot be shared by link. Switch it to Public first.");
+      return;
+    }
     const shareUrl = `${window.location.origin}/playlist/${playlist._id}`;
     try {
       if (navigator.clipboard?.writeText) {
@@ -439,6 +556,9 @@ const Profile = () => {
                   <Sparkles className="size-3 text-secondary" />
                   Library
                 </span>
+                <span className="font-mono-num text-[11px] text-amber-200 px-2.5 py-0.5 rounded-full bg-amber-400/10 border border-amber-300/25">
+                  {topMovies.length} / {maxTopMovies} Top 3
+                </span>
                 <span className="font-mono-num text-[11px] text-slate-300 px-2.5 py-0.5 rounded-full bg-white/[0.05] border border-white/10">
                   {playlists.length} / {maxPlaylists} Playlists
                 </span>
@@ -457,6 +577,16 @@ const Profile = () => {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            {user?.username && (
+              <Link
+                to={`/u/${encodeURIComponent(user.username)}`}
+                className="pressable glass-pill inline-flex items-center gap-2 px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium text-slate-100 hover:border-secondary/45 min-h-[42px]"
+              >
+                <ExternalLink className="size-4 text-secondary" />
+                <span>Public Profile</span>
+              </Link>
+            )}
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -488,6 +618,138 @@ const Profile = () => {
               <span className="hidden sm:inline">Sign Out</span>
             </button>
           </div>
+        </div>
+      </section>
+
+      {/* My Top 3 Showcase */}
+      <section className="profile-entrance glass glass-sheen rounded-3xl p-5 sm:p-7 mb-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="size-10 rounded-2xl glass-pill flex items-center justify-center text-amber-300 shrink-0 border border-amber-300/25">
+              <Award className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-lg sm:text-xl font-bold text-white">
+                  My Top 3
+                </h2>
+                <span className="font-mono-num text-[11px] px-2.5 py-0.5 rounded-full bg-amber-400/12 border border-amber-300/25 text-amber-200">
+                  {topMovies.length} / {maxTopMovies} Slots
+                </span>
+              </div>
+              <p className="text-xs text-slate-400">
+                Your signature picks, displayed on your public profile.
+              </p>
+            </div>
+          </div>
+
+          {topMovies.length < maxTopMovies && (
+            <Link
+              to="/search"
+              className="pressable glass-pill inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold text-secondary hover:border-secondary/45 min-h-[36px]"
+            >
+              <Plus className="size-3.5" />
+              <span>Pick Titles</span>
+            </Link>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {Array.from({ length: maxTopMovies }, (_, idx) => {
+            const item = topMovies[idx];
+            if (!item) {
+              return (
+                <Link
+                  key={`empty-top-${idx + 1}`}
+                  to="/search"
+                  className="group rounded-2xl border border-dashed border-white/15 hover:border-secondary/45 bg-white/[0.02] p-4 flex items-center gap-4 min-h-[116px] transition-colors"
+                >
+                  <div className="w-16 aspect-[2/3] rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-center shrink-0 font-mono-num text-sm font-bold text-slate-500 group-hover:text-secondary">
+                    #{idx + 1}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-display text-sm font-semibold text-slate-300 group-hover:text-white">
+                      Empty Top {idx + 1} Slot
+                    </p>
+                    <p className="text-xs text-slate-500 mt-1">
+                      Open any movie or show and click Top 3 to pin it here.
+                    </p>
+                  </div>
+                </Link>
+              );
+            }
+
+            const itemType = item.media_type === "tv" ? "tv" : "movie";
+            const itemTitle = item.title || item.name || "Untitled";
+            const itemYear = item.release_date
+              ? String(item.release_date).slice(0, 4)
+              : "";
+            const itemKey = getMediaUid(item);
+            const isRemoving = removingTopKey === itemKey;
+
+            return (
+              <div
+                key={itemKey}
+                className="group relative rounded-2xl glass-pill p-3.5 flex items-center gap-3.5 hover:border-secondary/45 transition-colors"
+              >
+                <Link
+                  to={`/${itemType}/${item.id}`}
+                  className="relative w-16 sm:w-20 aspect-[2/3] rounded-xl overflow-hidden bg-slate-900 shrink-0 border border-white/10"
+                >
+                  {item.poster_path ? (
+                    <img
+                      src={`https://image.tmdb.org/t/p/w200${item.poster_path}`}
+                      alt={itemTitle}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full flex items-center justify-center text-slate-500">
+                      <Film className="size-5" />
+                    </div>
+                  )}
+                </Link>
+
+                <div className="min-w-0 flex-1 pr-6">
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-mono-num text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/30 text-amber-200">
+                      #{idx + 1}
+                    </span>
+                    <span className="font-mono-num text-[10px] uppercase tracking-wider text-slate-400">
+                      {itemType === "tv" ? "Series" : "Movie"}
+                    </span>
+                  </div>
+
+                  <Link
+                    to={`/${itemType}/${item.id}`}
+                    className="block font-display text-sm sm:text-base font-bold text-white hover:text-secondary truncate transition-colors"
+                  >
+                    {itemTitle}
+                  </Link>
+
+                  <div className="flex items-center gap-2 text-xs font-mono-num text-slate-400 mt-1">
+                    {itemYear && <span>{itemYear}</span>}
+                    {typeof item.vote_average === "number" &&
+                      item.vote_average > 0 && (
+                        <span>
+                          {itemYear ? "· " : ""}★ {item.vote_average.toFixed(1)}
+                        </span>
+                      )}
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={isRemoving}
+                  aria-label={`Remove ${itemTitle} from Top 3`}
+                  title="Remove from Top 3"
+                  onClick={(e) => handleRemoveFromTop3(e, item)}
+                  className="absolute top-2.5 right-2.5 size-7 rounded-full bg-black/75 border border-white/15 text-slate-300 hover:bg-rose-500 hover:border-rose-400 hover:text-white flex items-center justify-center cursor-pointer transition-colors"
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            );
+          })}
         </div>
       </section>
 
@@ -628,6 +890,28 @@ const Profile = () => {
                 className="glass-input rounded-full px-4 py-2.5 text-sm text-white placeholder:text-slate-500 flex-1"
               />
               <button
+                type="button"
+                aria-pressed={newPlaylistPublic}
+                onClick={() => setNewPlaylistPublic((prev) => !prev)}
+                className={`pressable inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-full text-xs sm:text-sm font-medium cursor-pointer min-h-[42px] whitespace-nowrap border transition-colors ${
+                  newPlaylistPublic
+                    ? "glass-pill text-secondary border-secondary/35"
+                    : "bg-white/[0.04] border-white/15 text-slate-300"
+                }`}
+              >
+                {newPlaylistPublic ? (
+                  <>
+                    <Globe className="size-3.5" />
+                    <span>Public</span>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="size-3.5" />
+                    <span>Private</span>
+                  </>
+                )}
+              </button>
+              <button
                 type="submit"
                 disabled={!newPlaylistName.trim() || isCreating}
                 className="pressable glass-primary-btn inline-flex items-center justify-center gap-2 bg-secondary hover:bg-(--color-accent-hover) text-slate-950 font-semibold px-6 py-2.5 rounded-full text-xs sm:text-sm disabled:opacity-50 cursor-pointer min-h-[42px] whitespace-nowrap"
@@ -749,9 +1033,14 @@ const Profile = () => {
                         >
                           {pl.name}
                         </h2>
-                        <span className="font-mono-num text-xs px-2.5 py-0.5 rounded-full bg-white/[0.06] border border-white/10 text-slate-300 shrink-0">
-                          {pl.totalItems}{" "}
-                          {pl.totalItems === 1 ? "title" : "titles"}
+                        <span
+                          className={`font-mono-num text-xs px-2.5 py-0.5 rounded-full border shrink-0 ${
+                            pl.totalItems >= maxPlaylistItems
+                              ? "bg-amber-500/10 border-amber-400/25 text-amber-200"
+                              : "bg-white/[0.06] border-white/10 text-slate-300"
+                          }`}
+                        >
+                          {pl.totalItems} / {maxPlaylistItems} titles
                         </span>
                       </div>
                     )}
@@ -784,10 +1073,47 @@ const Profile = () => {
                         <>
                           <button
                             type="button"
+                            disabled={updatingVisibilityId === pl._id}
+                            aria-label={`Toggle ${pl.name} visibility`}
+                            title={
+                              pl.isPublic !== false
+                                ? "Public: visible on your public profile. Click to make private."
+                                : "Private: hidden from your public profile. Click to make public."
+                            }
+                            onClick={() => handleToggleVisibility(pl)}
+                            className={`pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium cursor-pointer min-h-[36px] border transition-colors disabled:opacity-50 ${
+                              pl.isPublic !== false
+                                ? "glass-pill text-secondary border-secondary/30"
+                                : "bg-white/[0.04] border-white/15 text-slate-400 hover:text-white"
+                            }`}
+                          >
+                            {pl.isPublic !== false ? (
+                              <>
+                                <Globe className="size-3.5" />
+                                <span className="hidden sm:inline">Public</span>
+                              </>
+                            ) : (
+                              <>
+                                <Lock className="size-3.5" />
+                                <span className="hidden sm:inline">Private</span>
+                              </>
+                            )}
+                          </button>
+
+                          <button
+                            type="button"
                             aria-label={`Share ${pl.name}`}
-                            title="Copy share link"
+                            title={
+                              pl.isPublic !== false
+                                ? "Copy share link"
+                                : "Make playlist Public to share link"
+                            }
                             onClick={() => handleSharePlaylist(pl)}
-                            className="pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-medium text-slate-300 hover:text-secondary cursor-pointer min-h-[36px]"
+                            className={`pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full glass-pill text-xs font-medium cursor-pointer min-h-[36px] ${
+                              pl.isPublic === false
+                                ? "text-slate-500 opacity-65"
+                                : "text-slate-300 hover:text-secondary"
+                            }`}
                           >
                             {copiedPlaylistId === pl._id ? (
                               <>

@@ -17,6 +17,7 @@ const PlaylistPickerModal = ({
   mediaItem,
   playlists = [],
   maxPlaylists = 6,
+  maxPlaylistItems = 10,
   onToggleItem,
   busyPlaylistId = null,
 }) => {
@@ -137,17 +138,20 @@ const PlaylistPickerModal = ({
                   const saved = isInPlaylist(playlist);
                   const isBusy = busyPlaylistId === playlist._id;
                   const count = playlist.items?.length || 0;
+                  const isFull = !saved && count >= maxPlaylistItems;
 
                   return (
                     <button
                       key={playlist._id}
                       type="button"
-                      disabled={isBusy}
+                      disabled={isBusy || isFull}
                       onClick={() => onToggleItem(playlist._id)}
-                      className={`transition-[border-color,background-color,transform] duration-200 hover:border-secondary/45 active:scale-[0.99] w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-left cursor-pointer min-h-[54px] ${
+                      className={`transition-[border-color,background-color,transform] duration-200 w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl border text-left min-h-[54px] ${
                         saved
-                          ? "bg-secondary/15 border-secondary/45 text-white"
-                          : "glass-pill text-slate-200 hover:text-white"
+                          ? "bg-secondary/15 border-secondary/45 text-white cursor-pointer active:scale-[0.99]"
+                          : isFull
+                          ? "bg-white/[0.02] border-white/[0.08] text-slate-400 opacity-65 cursor-not-allowed"
+                          : "glass-pill text-slate-200 hover:text-white hover:border-secondary/45 active:scale-[0.99] cursor-pointer"
                       }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
@@ -155,6 +159,8 @@ const PlaylistPickerModal = ({
                           className={`size-9 rounded-xl flex items-center justify-center shrink-0 ${
                             saved
                               ? "bg-secondary text-slate-950"
+                              : isFull
+                              ? "bg-white/[0.04] text-slate-500"
                               : "bg-white/[0.06] text-secondary"
                           }`}
                         >
@@ -165,7 +171,7 @@ const PlaylistPickerModal = ({
                             {playlist.name}
                           </p>
                           <p className="font-mono-num text-[11px] text-slate-400">
-                            {count} {count === 1 ? "title" : "titles"}
+                            {count} / {maxPlaylistItems} titles
                           </p>
                         </div>
                       </div>
@@ -174,6 +180,8 @@ const PlaylistPickerModal = ({
                         className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
                           saved
                             ? "bg-secondary text-slate-950"
+                            : isFull
+                            ? "bg-amber-500/10 text-amber-300 border border-amber-400/25"
                             : "bg-white/[0.06] text-slate-200 border border-white/10"
                         }`}
                       >
@@ -184,6 +192,8 @@ const PlaylistPickerModal = ({
                             <Check className="size-3.5" />
                             <span>Saved</span>
                           </>
+                        ) : isFull ? (
+                          <span>Full</span>
                         ) : (
                           <>
                             <Plus className="size-3.5" />

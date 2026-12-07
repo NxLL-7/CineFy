@@ -271,26 +271,47 @@ const SharedPlaylist = () => {
             </h1>
 
             {/* Unified Curator Identity Chip (Full Name + @userid together) */}
-            <div className="inline-flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/10 mb-5 max-w-full">
-              <span className="size-9 rounded-xl bg-secondary/15 border border-secondary/30 flex items-center justify-center text-secondary shrink-0">
-                <UserIcon className="size-4" />
-              </span>
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                  {owner?.fullName && (
-                    <span className="font-display text-sm sm:text-base font-semibold text-white truncate">
-                      {owner.fullName}
+            {owner?.username ? (
+              <Link
+                to={`/u/${encodeURIComponent(owner.username)}`}
+                className="group inline-flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-white/[0.04] hover:bg-white/[0.07] border border-white/10 hover:border-secondary/45 mb-5 max-w-full transition-colors"
+              >
+                <span className="size-9 rounded-xl bg-secondary/15 border border-secondary/30 flex items-center justify-center text-secondary shrink-0">
+                  <UserIcon className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    {owner.fullName && (
+                      <span className="font-display text-sm sm:text-base font-semibold text-white group-hover:text-secondary truncate transition-colors">
+                        {owner.fullName}
+                      </span>
+                    )}
+                    <span className="font-mono-num text-xs sm:text-sm font-medium text-secondary">
+                      @{owner.username}
                     </span>
-                  )}
-                  <span className="font-mono-num text-xs sm:text-sm font-medium text-secondary">
-                    @{owner?.username || "member"}
-                  </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    View public profile &amp; Top 3
+                  </p>
                 </div>
-                <p className="text-[11px] text-slate-400">
-                  Curator on onVYBE
-                </p>
+              </Link>
+            ) : (
+              <div className="inline-flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-2xl bg-white/[0.04] border border-white/10 mb-5 max-w-full">
+                <span className="size-9 rounded-xl bg-secondary/15 border border-secondary/30 flex items-center justify-center text-secondary shrink-0">
+                  <UserIcon className="size-4" />
+                </span>
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                    <span className="font-mono-num text-xs sm:text-sm font-medium text-secondary">
+                      @member
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">
+                    Curator on onVYBE
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
 
             {/* Actions */}
             <div className="flex flex-wrap items-center gap-2.5">

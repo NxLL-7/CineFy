@@ -10,6 +10,7 @@ import {
   Play,
   ListPlus,
   ListChecks,
+  Award,
   Users,
   Film,
   Globe,
@@ -48,9 +49,13 @@ const MovieDetails = ({ mediaType = "movie" }) => {
 
   const { user, logout } = useAuth();
   const [playlists, setPlaylists] = useState([]);
+  const [topMovies, setTopMovies] = useState([]);
   const [maxPlaylists, setMaxPlaylists] = useState(6);
+  const [maxPlaylistItems, setMaxPlaylistItems] = useState(10);
+  const [maxTopMovies, setMaxTopMovies] = useState(3);
   const [showPlaylistModal, setShowPlaylistModal] = useState(false);
   const [busyPlaylistId, setBusyPlaylistId] = useState(null);
+  const [isUpdatingTop, setIsUpdatingTop] = useState(false);
 
   const [retryCount, setRetryCount] = useState(0);
   const pageRef = useRef(null);
@@ -122,8 +127,15 @@ const MovieDetails = ({ mediaType = "movie" }) => {
         if (response.ok) {
           const data = await response.json();
           setPlaylists(Array.isArray(data.playlists) ? data.playlists : []);
+          setTopMovies(Array.isArray(data.topMovies) ? data.topMovies : []);
           if (typeof data.maxPlaylists === "number") {
             setMaxPlaylists(data.maxPlaylists);
+          }
+          if (typeof data.maxPlaylistItems === "number") {
+            setMaxPlaylistItems(data.maxPlaylistItems);
+          }
+          if (typeof data.maxTopMovies === "number") {
+            setMaxTopMovies(data.maxTopMovies);
           }
         } else if (response.status === 401) {
           logout();
@@ -219,6 +231,58 @@ const MovieDetails = ({ mediaType = "movie" }) => {
       setBusyPlaylistId(null);
     }
   };
+
+  const handleToggleTopMovie = async () => {
+    if (!user) {
+      toast.error("Sign in to curate your Top 3.");
+      return;
+    }
+    if (isUpdatingTop || !movie) return;
+
+    const token = localStorage.getItem("token");
+    if (!token || token === "null") {
+      logout();
+      return;
+    }
+
+    setIsUpdatingTop(true);
+    try {
+      const response = await fetch(`${API_URL}/api/top-movies`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(buildMediaPayload(movie)),
+      });
+
+      const data = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status === 401) logout();
+        else toast.error(data?.error || "Could not update your Top 3.");
+        return;
+      }
+
+      if (Array.isArray(data?.topMovies)) {
+        setTopMovies(data.topMovies);
+      }
+      toast.success(
+        data?.message ||
+          (data?.added ? "Added to your Top 3." : "Removed from your Top 3.")
+      );
+    } catch (err) {
+      console.error(err);
+      toast.error("Network error while updating Top 3.");
+    } finally {
+      setIsUpdatingTop(false);
+    }
+  };
+
+  const isInTop3 = topMovies.some(
+    (item) =>
+      String(item.id) === String(id) &&
+      (item.media_type === "tv" ? "tv" : "movie") === activeType
+  );
 
   const savedPlaylistCount = playlists.filter(
     (pl) =>
@@ -434,31 +498,58 @@ const MovieDetails = ({ mediaType = "movie" }) => {
 
             {/* Action Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3 pt-6 border-t border-white/10">
-              <motion.button
-                type="button"
-                whileTap={reduceMotion ? undefined : { scale: 0.97 }}
-                onClick={handleOpenPlaylistModal}
-                className={`pressable inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-full text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
-                  savedPlaylistCount > 0
-                    ? "bg-secondary/20 border border-secondary/50 text-secondary"
-                    : "glass-pill text-white hover:border-secondary/45"
-                }`}
-              >
-                {savedPlaylistCount > 0 ? (
-                  <>
-                    <ListChecks className="size-4" />
-                    <span>
-                      In {savedPlaylistCount}{" "}
-                      {savedPlaylistCount === 1 ? "Playlist" : "Playlists"}
-                    </span>
-                  </>
-                ) : (
-                  <>
-                    <ListPlus className="size-4 text-secondary" />
-                    <span>Add to Playlist</span>
-                  </>
-                )}
-              </motion.button>
+              <div className="flex flex-wrap items-center gap-3">
+                <motion.button
+                  type="button"
+                  whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+                  onClick={handleOpenPlaylistModal}
+                  className={`pressable inline-flex items-center justify-center gap-2.5 px-5 py-3 rounded-full text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap ${
+                    savedPlaylistCount > 0
+                      ? "bg-secondary/20 border border-secondary/50 text-secondary"
+                      : "glass-pill text-white hover:border-secondary/45"
+                  }`}
+                >
+                  {savedPlaylistCount > 0 ? (
+                    <>
+                      <ListChecks className="size-4" />
+                      <span>
+                        In {savedPlaylistCount}{" "}
+                        {savedPlaylistCount === 1 ? "Playlist" : "Playlists"}
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <ListPlus className="size-4 text-secondary" />
+                      <span>Add to Playlist</span>
+                    </>
+                  )}
+                </motion.button>
+
+                <motion.button
+                  type="button"
+                  disabled={isUpdatingTop}
+                  whileTap={reduceMotion ? undefined : { scale: 0.97 }}
+                  onClick={handleToggleTopMovie}
+                  className={`pressable inline-flex items-center justify-center gap-2 px-5 py-3 rounded-full text-sm font-semibold cursor-pointer min-h-[44px] whitespace-nowrap disabled:opacity-60 ${
+                    isInTop3
+                      ? "bg-amber-400/18 border border-amber-300/50 text-amber-200"
+                      : "glass-pill text-white hover:border-amber-300/45"
+                  }`}
+                >
+                  <Award
+                    className={`size-4 ${
+                      isInTop3 ? "text-amber-300" : "text-secondary"
+                    }`}
+                  />
+                  <span>
+                    {isInTop3
+                      ? `In Top 3 (${topMovies.length}/${maxTopMovies})`
+                      : user
+                      ? `Top 3 (${topMovies.length}/${maxTopMovies})`
+                      : "Top 3"}
+                  </span>
+                </motion.button>
+              </div>
 
               {trailer && (
                 <button
@@ -482,6 +573,7 @@ const MovieDetails = ({ mediaType = "movie" }) => {
         mediaItem={movie}
         playlists={playlists}
         maxPlaylists={maxPlaylists}
+        maxPlaylistItems={maxPlaylistItems}
         onToggleItem={handleTogglePlaylistItem}
         busyPlaylistId={busyPlaylistId}
       />

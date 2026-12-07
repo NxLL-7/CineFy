@@ -14,6 +14,7 @@ const CategoryPage = lazy(() => import("../pages/CategoryPage"));
 const Login = lazy(() => import("../pages/Login"));
 const Register = lazy(() => import("../pages/Register"));
 const Profile = lazy(() => import("../pages/Profile"));
+const PublicProfile = lazy(() => import("../pages/PublicProfile"));
 const SharedPlaylist = lazy(() => import("../pages/SharedPlaylist"));
 
 const AppRoutes = () => {
@@ -30,6 +31,7 @@ const AppRoutes = () => {
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
         <Route path="/playlist/:playlistId" element={<SharedPlaylist />} />
+        <Route path="/u/:username" element={<PublicProfile />} />
         <Route
           path="/profile"
           element={

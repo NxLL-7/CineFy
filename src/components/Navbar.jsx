@@ -280,8 +280,8 @@ const Navbar = () => {
                     <input
                       ref={searchInputRef}
                       type="text"
-                      aria-label="Search movies and series"
-                      placeholder="Search titles..."
+                      aria-label="Search movies, series, or @username"
+                      placeholder="Search titles or @users..."
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       onKeyDown={(e) => {
@@ -377,8 +377,8 @@ const Navbar = () => {
                 <Search className="size-4 text-slate-400 shrink-0" />
                 <input
                   type="text"
-                  aria-label="Search movies and series"
-                  placeholder="Search titles..."
+                  aria-label="Search movies, series, or @username"
+                  placeholder="Search titles or @users..."
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   className="bg-transparent outline-none flex-1 text-base text-white placeholder:text-slate-400 px-3"
